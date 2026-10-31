@@ -37,8 +37,8 @@
     "semver": "^7.8.5"
   },
   "devDependencies": {
-    "eslint": "^9.39.5",
-    "neostandard": "^0.13.0"
+    "eslint": "^10.14.0",
+    "neostandard": "^0.14.1"
   },
   "engines": {
     "node": ">=22"
