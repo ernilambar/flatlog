@@ -29,6 +29,7 @@ There is no build step (plain Node.js, no compilation) and no type checker (plai
 - **Standard JS style** — no semicolons, single quotes, no trailing commas.
 - **Entry point** is `bin/flatlog.js`; keep CLI argument parsing there.
 - **Configuration** is loaded from `.flatlogrc.json` if present — never hardcode defaults that users can override.
+- **Changelog entries** — read `CHANGELOG_GUIDE.md` before editing `CHANGELOG.md`.
 
 ## Quality Gate
 
