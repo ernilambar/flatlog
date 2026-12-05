@@ -1471,3 +1471,56 @@ describe('flatlog validate title and release gates', () => {
     assert.match(result.stderr, /no releases/)
   })
 })
+
+describe('flatlog calendar dates', () => {
+  let testDir
+
+  beforeEach(() => { testDir = tmpTestDir('calendar') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  for (const date of ['2024-02-30', '2023-02-29', '2024-04-31']) {
+    it(`rejects the impossible date ${date}`, async () => {
+      fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), `# Test Changelog\n\n## 1.0.0 - ${date}\n- Initial release\n`)
+      const result = await runCli(['validate', '--json'], { cwd: testDir })
+      assert.strictEqual(result.code, 1)
+      const parsed = JSON.parse(result.stdout)
+      assert(parsed.errors.some(e => /Invalid date/.test(e.message)))
+    })
+  }
+
+  it('accepts the leap day 2024-02-29', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## 1.0.0 - 2024-02-29\n- Initial release\n')
+    const result = await runCli(['validate'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+  })
+})
+
+describe('flatlog bullet text guards', () => {
+  let testDir
+
+  beforeEach(() => { testDir = tmpTestDir('bullet-text') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  it('rejects a bullet with an empty body and leaves the file unchanged', async () => {
+    const original = '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Added: existing.\n'
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), original)
+    const result = await runCli(['bullet', 'Fixed: '], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Bullet text is empty\./)
+    assert.strictEqual(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), original)
+  })
+
+  it('trims surrounding whitespace from the bullet text', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Added: existing.\n')
+    const result = await runCli(['bullet', '  Fixed: x  '], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    assert.match(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), /\n- Fixed: x\n/)
+  })
+
+  it('validate reports an empty bullet body distinctly', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## 1.0.0 - 2024-01-01\n- Fixed: \n')
+    const result = await runCli(['validate', '--json'], { cwd: testDir })
+    const parsed = JSON.parse(result.stdout)
+    assert(parsed.errors.some(e => /Bullet text is empty\./.test(e.message)))
+  })
+})

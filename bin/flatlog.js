@@ -161,6 +161,13 @@ Options:
 const now = new Date()
 const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 const escapeRegex = (str) => str.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')
+const isValidDate = (str) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str)
+  if (!match) return false
+  const [, y, m, d] = match.map(Number)
+  const date = new Date(Date.UTC(y, m - 1, d))
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d
+}
 const detectEol = (text) => text.includes('\r\n') ? '\r\n' : '\n'
 
 // Strict SemVer 2.0.0 token (optional leading "v") used to match version headers.
@@ -292,10 +299,11 @@ if (command === 'bullet') {
     process.exit(1)
   }
 
-  const bulletLine = `${config.bulletSign}${bulletText}`
+  const bulletLine = `${config.bulletSign}${bulletText.trim()}`
   const bulletMatch = validationRegex.exec(bulletLine)
   if (!bulletMatch) {
-    console.error(`${RED}Error: Invalid prefix. Allowed: ${config.allowedPrefixes.join(', ')}${RESET}`)
+    const emptyBody = config.allowedPrefixes.some(p => bulletLine === config.bulletSign + p)
+    console.error(`${RED}Error: ${emptyBody ? 'Bullet text is empty.' : `Invalid prefix. Allowed: ${config.allowedPrefixes.join(', ')}`}${RESET}`)
     process.exit(1)
   }
 
@@ -546,7 +554,7 @@ lines.forEach((rawLine, index) => {
     if (!report.metadata.topmostVersion) report.metadata.topmostVersion = extractedVersion
     if (!latestStableVersion && normalizedVersion && semver.prerelease(normalizedVersion) === null) latestStableVersion = extractedVersion
 
-    if (isNaN(new Date(extractedDate))) {
+    if (!isValidDate(extractedDate)) {
       report.errors.push({ line: lineNum, message: `Invalid date: ${extractedDate}` })
     }
 
@@ -559,7 +567,7 @@ lines.forEach((rawLine, index) => {
         report.errors.push({ line: lineNum, message: `Version ${extractedVersion} is out of order (should come before ${currentVersion}).` })
       }
 
-      if (currentVersionDate && !isNaN(new Date(extractedDate)) && new Date(extractedDate) > new Date(currentVersionDate)) {
+      if (currentVersionDate && isValidDate(extractedDate) && new Date(extractedDate) > new Date(currentVersionDate)) {
         report.warnings.push({ line: lineNum, message: `Date ${extractedDate} is newer than ${currentVersionDate} but the version is older.` })
       }
     }
@@ -583,7 +591,8 @@ lines.forEach((rawLine, index) => {
     const isValidPrefix = prefixMatch !== null
 
     if (!isValidPrefix && !isInitialRelease) {
-      report.errors.push({ line: lineNum, message: `Invalid prefix. Allowed: ${config.allowedPrefixes.join(', ')}` })
+      const emptyBody = config.allowedPrefixes.some(p => line === config.bulletSign + p)
+      report.errors.push({ line: lineNum, message: emptyBody ? 'Bullet text is empty.' : `Invalid prefix. Allowed: ${config.allowedPrefixes.join(', ')}` })
     } else if (config.enforcePrefixOrder && !isInitialRelease) {
       const rank = config.allowedPrefixes.indexOf(prefixMatch[1])
       if (rank < maxBulletRank) {
