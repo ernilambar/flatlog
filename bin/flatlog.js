@@ -161,6 +161,7 @@ Options:
 const now = new Date()
 const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 const escapeRegex = (str) => str.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')
+const detectEol = (text) => text.includes('\r\n') ? '\r\n' : '\n'
 
 // Strict SemVer 2.0.0 token (optional leading "v") used to match version headers.
 // Every inner group is non-capturing so header capture-group indices stay stable.
@@ -299,6 +300,7 @@ if (command === 'bullet') {
   }
 
   const fileContent = fs.readFileSync(filePath, 'utf8')
+  const eol = detectEol(fileContent)
   const fileLines = fileContent.split(/\r?\n/)
 
   const placeholderIdx = fileLines.findIndex(line => compiledPlaceholderRegex.test(line.trim()))
@@ -324,9 +326,9 @@ if (command === 'bullet') {
   }
 
   if (isDryRun) {
-    process.stdout.write(fileLines.join('\n'))
+    process.stdout.write(fileLines.join(eol))
   } else {
-    fs.writeFileSync(filePath, fileLines.join('\n'), 'utf8')
+    fs.writeFileSync(filePath, fileLines.join(eol), 'utf8')
     console.log(`${GREEN}✔${RESET} Bullet added.`)
   }
   process.exit(0)
@@ -351,11 +353,28 @@ if (command === 'release') {
   }
 
   const releaseContent = fs.readFileSync(filePath, 'utf8')
+  const releaseEol = detectEol(releaseContent)
   const releaseLines = releaseContent.split(/\r?\n/)
 
   const placeholderIdx = releaseLines.findIndex(line => compiledPlaceholderRegex.test(line.trim()))
   if (placeholderIdx === -1) {
     console.error(`${RED}Error: No placeholder found. Add a placeholder block first.${RESET}`)
+    process.exit(1)
+  }
+
+  if (releaseLines.slice(0, placeholderIdx).some(line => compiledVersionRegex.test(line.trim()))) {
+    console.error(`${RED}Error: Unreleased block must be at the top. Move it above all releases first.${RESET}`)
+    process.exit(1)
+  }
+
+  let placeholderBullets = 0
+  for (let i = placeholderIdx + 1; i < releaseLines.length; i++) {
+    const trimmed = releaseLines[i].trim()
+    if (compiledVersionRegex.test(trimmed) || compiledPlaceholderRegex.test(trimmed)) break
+    if (trimmed.startsWith(config.bulletSign)) placeholderBullets++
+  }
+  if (placeholderBullets === 0) {
+    console.error(`${RED}Error: Unreleased block is empty. Add bullets first.${RESET}`)
     process.exit(1)
   }
 
@@ -383,9 +402,9 @@ if (command === 'release') {
   const newHeader = config.versionPattern.replace('{{version}}', releaseVersion).replace('YYYY-MM-DD', today)
   releaseLines[placeholderIdx] = newHeader
   if (isDryRun) {
-    process.stdout.write(releaseLines.join('\n'))
+    process.stdout.write(releaseLines.join(releaseEol))
   } else {
-    fs.writeFileSync(filePath, releaseLines.join('\n'), 'utf8')
+    fs.writeFileSync(filePath, releaseLines.join(releaseEol), 'utf8')
     console.log(`${GREEN}✔${RESET} Released ${releaseVersion}. ${newHeader}`)
   }
   process.exit(0)
@@ -399,6 +418,7 @@ if (command === 'next') {
   }
 
   const nextContent = fs.readFileSync(filePath, 'utf8')
+  const nextEol = detectEol(nextContent)
   const nextLines = nextContent.split(/\r?\n/)
 
   const existingPlaceholder = nextLines.findIndex(line => compiledPlaceholderRegex.test(line.trim()))
@@ -412,9 +432,9 @@ if (command === 'next') {
   nextLines.splice(insertAt, 0, '', livePlaceholderText)
 
   if (isDryRun) {
-    process.stdout.write(nextLines.join('\n'))
+    process.stdout.write(nextLines.join(nextEol))
   } else {
-    fs.writeFileSync(filePath, nextLines.join('\n'), 'utf8')
+    fs.writeFileSync(filePath, nextLines.join(nextEol), 'utf8')
     console.log(`${GREEN}✔${RESET} Unreleased block added.`)
   }
   process.exit(0)
@@ -443,6 +463,7 @@ if (expectedVersion && !isValidVersion(expectedVersion)) {
 }
 
 const content = fs.readFileSync(filePath, 'utf8')
+const eol = detectEol(content)
 const lines = content.split(/\r?\n/)
 
 // --fix: stable-sort each block's bullets by prefix rank, writing them back into the same line slots.
@@ -459,13 +480,13 @@ if (argv.fix && config.enforcePrefixOrder) {
     slots = []
   }
   lines.forEach((rawLine, i) => {
-    const line = rawLine.trimEnd()
-    if (compiledVersionRegex.test(line) || compiledPlaceholderRegex.test(line)) flush()
-    else if (validationRegex.test(rawLine)) slots.push(i)
+    if (!rawLine.trim()) return
+    if (validationRegex.test(rawLine)) slots.push(i)
+    else flush()
   })
   flush()
   if (changed) {
-    fs.writeFileSync(filePath, lines.join('\n'), 'utf8')
+    fs.writeFileSync(filePath, lines.join(eol), 'utf8')
     if (!isJsonMode && !isQuiet) console.log(`${GREEN}✔${RESET} Bullet order fixed.`)
   }
 }

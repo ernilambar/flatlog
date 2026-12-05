@@ -457,6 +457,66 @@ describe('flatlog release', () => {
     const content = fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8')
     assert.match(content, /## X\.X\.X - YYYY-MM-DD/)
   })
+  it('refuses when the placeholder sits below a release', async () => {
+    const misplaced = '# Test Changelog\n\n## 1.0.0 - 2024-01-01\n- Initial release\n\n## X.X.X - YYYY-MM-DD\n- Added: pending.\n'
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), misplaced)
+    const result = await runCli(['release', '2.1.0'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Unreleased block must be at the top/)
+    assert.strictEqual(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), misplaced)
+  })
+
+  it('refuses to release an empty placeholder', async () => {
+    const empty = '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n\n## 1.0.0 - 2024-01-01\n- Initial release\n'
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), empty)
+    const result = await runCli(['release', '2.1.0'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Unreleased block is empty/)
+    assert.strictEqual(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), empty)
+  })
+})
+
+describe('flatlog CRLF preservation', () => {
+  let testDir
+  const CRLF_CHANGELOG = '# Test Changelog\r\n\r\n## X.X.X - YYYY-MM-DD\r\n- Added: pending.\r\n\r\n## 1.0.0 - 2024-01-01\r\n- Initial release\r\n'
+
+  beforeEach(() => { testDir = tmpTestDir('crlf') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  const assertCrlf = (content) => {
+    assert(content.includes('\r\n'))
+    assert(!/[^\r]\n/.test(content))
+  }
+
+  it('bullet preserves \\r\\n', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CRLF_CHANGELOG)
+    await runCli(['bullet', 'Fixed: typo'], { cwd: testDir })
+    assertCrlf(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'))
+  })
+
+  it('release preserves \\r\\n', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CRLF_CHANGELOG)
+    await runCli(['release', '2.1.0'], { cwd: testDir })
+    assertCrlf(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'))
+  })
+
+  it('next preserves \\r\\n', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\r\n\r\n## 1.0.0 - 2024-01-01\r\n- Initial release\r\n')
+    await runCli(['next'], { cwd: testDir })
+    assertCrlf(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'))
+  })
+
+  it('validate --fix preserves \\r\\n', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\r\n\r\n## 1.0.0 - 2024-01-01\r\n- Fixed: a.\r\n- Added: b.\r\n')
+    await runCli(['validate', '--fix'], { cwd: testDir })
+    assertCrlf(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'))
+  })
+
+  it('--dry-run output of bullet preserves \\r\\n', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CRLF_CHANGELOG)
+    const result = await runCli(['bullet', 'Fixed: typo', '--dry-run'], { cwd: testDir })
+    assertCrlf(result.stdout)
+  })
 })
 
 describe('flatlog bullet --dry-run', () => {
@@ -1305,9 +1365,9 @@ describe('flatlog validate --fix', () => {
     fs.writeFileSync(changelogPath(), '# Test Changelog\n\n## 1.0.0 - 2024-01-01\n- Fixed: a.\n- Bogus: b.\n\n- Added: c.\n  - Added: nested.\n')
     const result = await runCli(['validate', '--fix', '--json'], { cwd: testDir })
     assert.strictEqual(result.code, 1)
-    assert.strictEqual(fs.readFileSync(changelogPath(), 'utf8'), '# Test Changelog\n\n## 1.0.0 - 2024-01-01\n- Added: c.\n- Bogus: b.\n\n- Fixed: a.\n  - Added: nested.\n')
+    assert.strictEqual(fs.readFileSync(changelogPath(), 'utf8'), '# Test Changelog\n\n## 1.0.0 - 2024-01-01\n- Fixed: a.\n- Bogus: b.\n\n- Added: c.\n  - Added: nested.\n')
     const parsed = JSON.parse(result.stdout)
-    assert(parsed.errors.every(e => !/out of order/.test(e.message)))
+    assert(parsed.errors.filter(e => /out of order/.test(e.message)).length === 1)
     assert(parsed.errors.some(e => /Invalid prefix/.test(e.message)))
     assert(parsed.errors.some(e => /Indented bullets/.test(e.message)))
   })
@@ -1335,6 +1395,20 @@ describe('flatlog validate --fix', () => {
     const result = await runCli(['validate', '--fix', '--json'], { cwd: testDir })
     assert.strictEqual(result.code, 0)
     assert.strictEqual(JSON.parse(result.stdout).success, true)
+  })
+
+  it('does not sort across a malformed header', async () => {
+    fs.writeFileSync(changelogPath(), '# Test Changelog\n\n## 2.0.0 - 2024-06-01\n- Fixed: a.\n\n## 1.0 - 2024-01-01\n- Added: b.\n')
+    await runCli(['validate', '--fix'], { cwd: testDir })
+    const content = fs.readFileSync(changelogPath(), 'utf8')
+    assert.match(content, /## 2\.0\.0 - 2024-06-01\n- Fixed: a\.\n\n## 1\.0 - 2024-01-01\n- Added: b\./)
+  })
+
+  it('does not sort across an indented header', async () => {
+    fs.writeFileSync(changelogPath(), '# Test Changelog\n\n## 2.0.0 - 2024-06-01\n- Fixed: a.\n\n  ## 1.0.0 - 2024-01-01\n- Added: b.\n')
+    await runCli(['validate', '--fix'], { cwd: testDir })
+    const content = fs.readFileSync(changelogPath(), 'utf8')
+    assert.match(content, /## 2\.0\.0 - 2024-06-01\n- Fixed: a\.\n\n {2}## 1\.0\.0 - 2024-01-01\n- Added: b\./)
   })
 
   it('rejects --fix on other commands', async () => {
