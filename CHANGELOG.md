@@ -1,5 +1,12 @@
 # flatlog Changelog
 
+## X.X.X - YYYY-MM-DD
+- Changed: `validate` requires a title, rejects empty files, and fails `validate <version>` with no releases
+- Fixed: `validate --fix` no longer moves bullets across release blocks
+- Fixed: `release` refuses an empty or misplaced unreleased block
+- Fixed: write commands preserve CRLF line endings
+- Fixed: impossible dates such as `2024-02-30` are rejected
+
 ## 2.0.1 - 2026-10-16
 - Added: `enforcePrefixOrder` option to require grouped bullet order
 - Added: `validate --fix` to reorder bullets automatically

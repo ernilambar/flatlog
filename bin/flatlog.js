@@ -65,6 +65,14 @@ if (fs.existsSync(configPath)) {
         console.warn(`${YELLOW}Warning: Config "allowedPrefixes" cannot be empty. Using default.${RESET}`)
         continue
       }
+      if (key === 'allowedPrefixes' && !value.every(v => typeof v === 'string' && v.length > 0)) {
+        console.warn(`${YELLOW}Warning: Config "allowedPrefixes" must contain only non-empty strings. Using default.${RESET}`)
+        continue
+      }
+      if (['bulletSign', 'titlePattern', 'versionPattern', 'initialReleaseText'].includes(key) && value.length === 0) {
+        console.warn(`${YELLOW}Warning: Config "${key}" cannot be empty. Using default.${RESET}`)
+        continue
+      }
       if (key === 'versionPattern' && (!value.includes('{{version}}') || !value.includes('YYYY-MM-DD'))) {
         console.warn(`${YELLOW}Warning: Config "versionPattern" must contain "{{version}}" and "YYYY-MM-DD". Using default.${RESET}`)
         continue
@@ -96,6 +104,11 @@ const knownFlags = new Set(['_', 'json', 'quiet', 'dry-run', 'help', 'version', 
 const unknownFlag = Object.keys(argv).find(key => !knownFlags.has(key))
 if (unknownFlag) {
   console.error(`${RED}Error: Unknown option "--${unknownFlag}". Run "flatlog --help" for usage.${RESET}`)
+  process.exit(1)
+}
+
+if (Array.isArray(argv.file)) {
+  console.error(`${RED}Error: Option "--file" given more than once.${RESET}`)
   process.exit(1)
 }
 
@@ -135,7 +148,8 @@ Usage: flatlog <command> [options]
 
 Commands:
   init                   Create a new changelog
-  bullet "<Prefix: text>" Insert a bullet item (e.g. "Fixed: typo")
+  bullet "<Prefix: text>" Insert a bullet item (e.g. "Fixed: typo"). Use -- before
+                          text that starts with a dash
   release <version>      Promote placeholder to a versioned release header
   next                   Add a new unreleased block (use this after a release)
   validate [<version>]   Validate changelog structure. If <version> is given,
@@ -161,6 +175,14 @@ Options:
 const now = new Date()
 const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 const escapeRegex = (str) => str.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')
+const isValidDate = (str) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str)
+  if (!match) return false
+  const [, y, m, d] = match.map(Number)
+  const date = new Date(Date.UTC(y, m - 1, d))
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d
+}
+const detectEol = (text) => text.includes('\r\n') ? '\r\n' : '\n'
 
 // Strict SemVer 2.0.0 token (optional leading "v") used to match version headers.
 // Every inner group is non-capturing so header capture-group indices stay stable.
@@ -197,6 +219,11 @@ const versionIsFirst = config.versionPattern.indexOf('{{version}}') < config.ver
 const versionGroup = versionIsFirst ? 1 : 2
 const dateGroup = versionIsFirst ? 2 : 1
 const compiledPlaceholderRegex = new RegExp(`^${escapedPattern.replace('\\{\\{version\\}\\}', escapeRegex(universalToken))}$`)
+const versionTokenIndex = Math.min(
+  ...['{{version}}', 'YYYY-MM-DD'].map(token => config.versionPattern.indexOf(token)).filter(idx => idx !== -1)
+)
+const headerPrefix = versionTokenIndex === Infinity ? '' : config.versionPattern.slice(0, versionTokenIndex)
+const INVALID_HEADER = 'invalid-header'
 
 const titleRegex = new RegExp(config.titlePattern)
 const prefixEscaped = config.allowedPrefixes.map(escapeRegex).join('|')
@@ -236,6 +263,11 @@ if (command === 'init') {
 
   if (fs.existsSync(destinationPath)) {
     console.error(`${RED}Error: A file named "${targetFile}" already exists.${RESET}`)
+    process.exit(1)
+  }
+
+  if (!titleRegex.test('# Changelog')) {
+    console.error(`${RED}Error: "titlePattern" does not match the default title "# Changelog". Create the file manually.${RESET}`)
     process.exit(1)
   }
 
@@ -291,14 +323,16 @@ if (command === 'bullet') {
     process.exit(1)
   }
 
-  const bulletLine = `${config.bulletSign}${bulletText}`
+  const bulletLine = `${config.bulletSign}${bulletText.trim()}`
   const bulletMatch = validationRegex.exec(bulletLine)
   if (!bulletMatch) {
-    console.error(`${RED}Error: Invalid prefix. Allowed: ${config.allowedPrefixes.join(', ')}${RESET}`)
+    const emptyBody = config.allowedPrefixes.some(p => bulletLine === config.bulletSign + p)
+    console.error(`${RED}Error: ${emptyBody ? 'Bullet text is empty.' : `Invalid prefix. Allowed: ${config.allowedPrefixes.join(', ')}`}${RESET}`)
     process.exit(1)
   }
 
   const fileContent = fs.readFileSync(filePath, 'utf8')
+  const eol = detectEol(fileContent)
   const fileLines = fileContent.split(/\r?\n/)
 
   const placeholderIdx = fileLines.findIndex(line => compiledPlaceholderRegex.test(line.trim()))
@@ -324,9 +358,9 @@ if (command === 'bullet') {
   }
 
   if (isDryRun) {
-    process.stdout.write(fileLines.join('\n'))
+    process.stdout.write(fileLines.join(eol))
   } else {
-    fs.writeFileSync(filePath, fileLines.join('\n'), 'utf8')
+    fs.writeFileSync(filePath, fileLines.join(eol), 'utf8')
     console.log(`${GREEN}✔${RESET} Bullet added.`)
   }
   process.exit(0)
@@ -351,11 +385,28 @@ if (command === 'release') {
   }
 
   const releaseContent = fs.readFileSync(filePath, 'utf8')
+  const releaseEol = detectEol(releaseContent)
   const releaseLines = releaseContent.split(/\r?\n/)
 
   const placeholderIdx = releaseLines.findIndex(line => compiledPlaceholderRegex.test(line.trim()))
   if (placeholderIdx === -1) {
     console.error(`${RED}Error: No placeholder found. Add a placeholder block first.${RESET}`)
+    process.exit(1)
+  }
+
+  if (releaseLines.slice(0, placeholderIdx).some(line => compiledVersionRegex.test(line.trim()))) {
+    console.error(`${RED}Error: Unreleased block must be at the top. Move it above all releases first.${RESET}`)
+    process.exit(1)
+  }
+
+  let placeholderBullets = 0
+  for (let i = placeholderIdx + 1; i < releaseLines.length; i++) {
+    const trimmed = releaseLines[i].trim()
+    if (compiledVersionRegex.test(trimmed) || compiledPlaceholderRegex.test(trimmed)) break
+    if (trimmed.startsWith(config.bulletSign)) placeholderBullets++
+  }
+  if (placeholderBullets === 0) {
+    console.error(`${RED}Error: Unreleased block is empty. Add bullets first.${RESET}`)
     process.exit(1)
   }
 
@@ -383,9 +434,9 @@ if (command === 'release') {
   const newHeader = config.versionPattern.replace('{{version}}', releaseVersion).replace('YYYY-MM-DD', today)
   releaseLines[placeholderIdx] = newHeader
   if (isDryRun) {
-    process.stdout.write(releaseLines.join('\n'))
+    process.stdout.write(releaseLines.join(releaseEol))
   } else {
-    fs.writeFileSync(filePath, releaseLines.join('\n'), 'utf8')
+    fs.writeFileSync(filePath, releaseLines.join(releaseEol), 'utf8')
     console.log(`${GREEN}✔${RESET} Released ${releaseVersion}. ${newHeader}`)
   }
   process.exit(0)
@@ -399,6 +450,7 @@ if (command === 'next') {
   }
 
   const nextContent = fs.readFileSync(filePath, 'utf8')
+  const nextEol = detectEol(nextContent)
   const nextLines = nextContent.split(/\r?\n/)
 
   const existingPlaceholder = nextLines.findIndex(line => compiledPlaceholderRegex.test(line.trim()))
@@ -412,9 +464,9 @@ if (command === 'next') {
   nextLines.splice(insertAt, 0, '', livePlaceholderText)
 
   if (isDryRun) {
-    process.stdout.write(nextLines.join('\n'))
+    process.stdout.write(nextLines.join(nextEol))
   } else {
-    fs.writeFileSync(filePath, nextLines.join('\n'), 'utf8')
+    fs.writeFileSync(filePath, nextLines.join(nextEol), 'utf8')
     console.log(`${GREEN}✔${RESET} Unreleased block added.`)
   }
   process.exit(0)
@@ -443,6 +495,7 @@ if (expectedVersion && !isValidVersion(expectedVersion)) {
 }
 
 const content = fs.readFileSync(filePath, 'utf8')
+const eol = detectEol(content)
 const lines = content.split(/\r?\n/)
 
 // --fix: stable-sort each block's bullets by prefix rank, writing them back into the same line slots.
@@ -459,19 +512,20 @@ if (argv.fix && config.enforcePrefixOrder) {
     slots = []
   }
   lines.forEach((rawLine, i) => {
-    const line = rawLine.trimEnd()
-    if (compiledVersionRegex.test(line) || compiledPlaceholderRegex.test(line)) flush()
-    else if (validationRegex.test(rawLine)) slots.push(i)
+    if (!rawLine.trim()) return
+    if (validationRegex.test(rawLine)) slots.push(i)
+    else flush()
   })
   flush()
   if (changed) {
-    fs.writeFileSync(filePath, lines.join('\n'), 'utf8')
+    fs.writeFileSync(filePath, lines.join(eol), 'utf8')
     if (!isJsonMode && !isQuiet) console.log(`${GREEN}✔${RESET} Bullet order fixed.`)
   }
 }
 
 const report = { success: true, errors: [], warnings: [], metadata: { releasesChecked: 0, topmostVersion: null } }
 let titleFound = false
+let isFirstContentLine = true
 let currentVersion = null
 let currentVersionNormalized = null
 let currentVersionDate = null
@@ -485,10 +539,13 @@ lines.forEach((rawLine, index) => {
   const line = rawLine.trim()
   if (!line) return
 
-  if (titleRegex.test(line)) {
-    if (titleFound) report.errors.push({ line: lineNum, message: 'Duplicate title found.' })
-    titleFound = true
-    return
+  if (isFirstContentLine) {
+    isFirstContentLine = false
+    if (titleRegex.test(line)) {
+      titleFound = true
+      return
+    }
+    report.errors.push({ line: lineNum, message: 'File must start with a valid title.' })
   }
 
   if (rawLine !== rawLine.trimStart()) {
@@ -521,7 +578,7 @@ lines.forEach((rawLine, index) => {
     if (!report.metadata.topmostVersion) report.metadata.topmostVersion = extractedVersion
     if (!latestStableVersion && normalizedVersion && semver.prerelease(normalizedVersion) === null) latestStableVersion = extractedVersion
 
-    if (isNaN(new Date(extractedDate))) {
+    if (!isValidDate(extractedDate)) {
       report.errors.push({ line: lineNum, message: `Invalid date: ${extractedDate}` })
     }
 
@@ -534,7 +591,7 @@ lines.forEach((rawLine, index) => {
         report.errors.push({ line: lineNum, message: `Version ${extractedVersion} is out of order (should come before ${currentVersion}).` })
       }
 
-      if (currentVersionDate && !isNaN(new Date(extractedDate)) && new Date(extractedDate) > new Date(currentVersionDate)) {
+      if (currentVersionDate && isValidDate(extractedDate) && new Date(extractedDate) > new Date(currentVersionDate)) {
         report.warnings.push({ line: lineNum, message: `Date ${extractedDate} is newer than ${currentVersionDate} but the version is older.` })
       }
     }
@@ -558,7 +615,8 @@ lines.forEach((rawLine, index) => {
     const isValidPrefix = prefixMatch !== null
 
     if (!isValidPrefix && !isInitialRelease) {
-      report.errors.push({ line: lineNum, message: `Invalid prefix. Allowed: ${config.allowedPrefixes.join(', ')}` })
+      const emptyBody = config.allowedPrefixes.some(p => line === config.bulletSign + p)
+      report.errors.push({ line: lineNum, message: emptyBody ? 'Bullet text is empty.' : `Invalid prefix. Allowed: ${config.allowedPrefixes.join(', ')}` })
     } else if (config.enforcePrefixOrder && !isInitialRelease) {
       const rank = config.allowedPrefixes.indexOf(prefixMatch[1])
       if (rank < maxBulletRank) {
@@ -573,21 +631,29 @@ lines.forEach((rawLine, index) => {
     return
   }
 
-  if (!titleFound && index === 0) {
-    report.errors.push({ line: lineNum, message: 'File must start with a valid title.' })
+  if (titleFound && titleRegex.test(line)) {
+    report.errors.push({ line: lineNum, message: 'Duplicate title found.' })
+  } else if (headerPrefix && line.startsWith(headerPrefix)) {
+    report.errors.push({ line: lineNum, message: `Invalid version header. Expected "${config.versionPattern}".` })
+    if (!currentVersion) currentVersion = INVALID_HEADER
+    maxBulletRank = -1
   } else {
-    if (!titleRegex.test(line) && !compiledVersionRegex.test(line) && !compiledPlaceholderRegex.test(line) && !line.startsWith(config.bulletSign)) {
-      report.errors.push({ line: lineNum, message: 'Unexpected content.' })
-    }
+    report.errors.push({ line: lineNum, message: 'Unexpected content.' })
   }
 })
+
+if (isFirstContentLine) {
+  report.errors.push({ line: 0, message: 'Title not found.' })
+}
 
 report.metadata.releasesChecked = versionsFound.length
 
 if (expectedVersion) {
   if (hasPlaceholder) {
     report.errors.push({ line: 0, message: 'Unreleased block found. Run "flatlog release <version>" before publishing.' })
-  } else if (report.metadata.topmostVersion && normalizeVersion(expectedVersion) !== normalizeVersion(report.metadata.topmostVersion)) {
+  } else if (!report.metadata.topmostVersion) {
+    report.errors.push({ line: 0, message: `Version mismatch: expected ${expectedVersion} but changelog has no releases.` })
+  } else if (normalizeVersion(expectedVersion) !== normalizeVersion(report.metadata.topmostVersion)) {
     report.errors.push({ line: 0, message: `Version mismatch: expected ${expectedVersion} but changelog has ${report.metadata.topmostVersion}.` })
   }
 }
@@ -597,7 +663,10 @@ if (report.errors.length > 0) report.success = false
 // --- COMMAND: GET-VERSION ---
 if (command === 'get-version') {
   const versionToPrint = argv.stable ? latestStableVersion : report.metadata.topmostVersion
-  if (!versionToPrint) process.exit(1)
+  if (!versionToPrint) {
+    console.error(`${RED}Error: ${argv.stable ? 'No stable release found.' : 'No releases found.'}${RESET}`)
+    process.exit(1)
+  }
   console.log(versionToPrint)
   process.exit(0)
 }
@@ -611,7 +680,10 @@ if (command === 'get-release-notes') {
   }
   const defaultVersion = argv.stable ? latestStableVersion : report.metadata.topmostVersion
   const targetVersion = requestedVersion || defaultVersion
-  if (!targetVersion) process.exit(1)
+  if (!targetVersion) {
+    console.error(`${RED}Error: ${argv.stable ? 'No stable release found.' : 'No releases found.'}${RESET}`)
+    process.exit(1)
+  }
 
   let capture = false
   let found = false
@@ -636,7 +708,10 @@ if (command === 'get-release-notes') {
     }
   }
 
-  if (!found) process.exit(1)
+  if (!found) {
+    console.error(`${RED}Error: Version ${targetVersion} not found.${RESET}`)
+    process.exit(1)
+  }
   console.log(notes.join('\n'))
   process.exit(0)
 }
