@@ -1,6 +1,6 @@
 # flatlog Changelog
 
-## X.X.X - YYYY-MM-DD
+## 2.1.0 - 2026-12-05
 - Changed: `validate` requires a title, rejects empty files, and fails `validate <version>` with no releases
 - Fixed: `validate --fix` no longer moves bullets across release blocks
 - Fixed: `release` refuses an empty or misplaced unreleased block
