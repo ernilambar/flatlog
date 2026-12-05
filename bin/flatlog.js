@@ -65,6 +65,14 @@ if (fs.existsSync(configPath)) {
         console.warn(`${YELLOW}Warning: Config "allowedPrefixes" cannot be empty. Using default.${RESET}`)
         continue
       }
+      if (key === 'allowedPrefixes' && !value.every(v => typeof v === 'string' && v.length > 0)) {
+        console.warn(`${YELLOW}Warning: Config "allowedPrefixes" must contain only non-empty strings. Using default.${RESET}`)
+        continue
+      }
+      if (['bulletSign', 'titlePattern', 'versionPattern', 'initialReleaseText'].includes(key) && value.length === 0) {
+        console.warn(`${YELLOW}Warning: Config "${key}" cannot be empty. Using default.${RESET}`)
+        continue
+      }
       if (key === 'versionPattern' && (!value.includes('{{version}}') || !value.includes('YYYY-MM-DD'))) {
         console.warn(`${YELLOW}Warning: Config "versionPattern" must contain "{{version}}" and "YYYY-MM-DD". Using default.${RESET}`)
         continue
@@ -96,6 +104,11 @@ const knownFlags = new Set(['_', 'json', 'quiet', 'dry-run', 'help', 'version', 
 const unknownFlag = Object.keys(argv).find(key => !knownFlags.has(key))
 if (unknownFlag) {
   console.error(`${RED}Error: Unknown option "--${unknownFlag}". Run "flatlog --help" for usage.${RESET}`)
+  process.exit(1)
+}
+
+if (Array.isArray(argv.file)) {
+  console.error(`${RED}Error: Option "--file" given more than once.${RESET}`)
   process.exit(1)
 }
 
@@ -244,6 +257,11 @@ if (command === 'init') {
 
   if (fs.existsSync(destinationPath)) {
     console.error(`${RED}Error: A file named "${targetFile}" already exists.${RESET}`)
+    process.exit(1)
+  }
+
+  if (!titleRegex.test('# Changelog')) {
+    console.error(`${RED}Error: "titlePattern" does not match the default title "# Changelog". Create the file manually.${RESET}`)
     process.exit(1)
   }
 

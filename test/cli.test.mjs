@@ -1524,3 +1524,50 @@ describe('flatlog bullet text guards', () => {
     assert(parsed.errors.some(e => /Bullet text is empty\./.test(e.message)))
   })
 })
+
+describe('flatlog config and CLI crash guards', () => {
+  let testDir
+
+  beforeEach(() => { testDir = tmpTestDir('guards-config') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  it('warns and falls back when allowedPrefixes has a non-string entry', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ allowedPrefixes: ['Added:', 5] }))
+    const result = await runCli(['validate'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    assert.match(result.stderr, /allowedPrefixes.*non-empty strings/)
+    assert.doesNotMatch(result.stderr, /at Object|TypeError/)
+  })
+
+  it('warns and falls back when bulletSign is empty', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ bulletSign: '' }))
+    const result = await runCli(['validate'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    assert.match(result.stderr, /bulletSign.*cannot be empty/)
+  })
+
+  it('rejects a repeated --file on validate', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    const result = await runCli(['validate', '--file', 'a.md', '--file', 'b.md'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /--file.*more than once/)
+    assert.doesNotMatch(result.stderr, /TypeError|at /)
+  })
+
+  it('rejects a repeated --file on init', async () => {
+    const result = await runCli(['init', '--file', 'a.md', '--file', 'b.md'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /--file.*more than once/)
+    assert(!fs.existsSync(path.join(testDir, 'a.md')))
+  })
+
+  it('init refuses when titlePattern does not match the default title', async () => {
+    fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ titlePattern: '^# Release Notes$' }))
+    const result = await runCli(['init'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /titlePattern.*does not match/)
+    assert(!fs.existsSync(path.join(testDir, 'CHANGELOG.md')))
+  })
+})
