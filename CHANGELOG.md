@@ -6,11 +6,6 @@
 - Fixed: `release` refuses an empty or misplaced unreleased block
 - Fixed: write commands preserve CRLF line endings
 - Fixed: impossible dates such as `2024-02-30` are rejected
-- Fixed: `bullet` trims text and reports an empty bullet clearly
-- Fixed: invalid config values and a repeated `--file` no longer crash
-- Fixed: `init` refuses a `titlePattern` that cannot match its title
-- Fixed: malformed version headers get a specific error
-- Fixed: `get-version` and `get-release-notes` explain failures on stderr
 
 ## 2.0.1 - 2026-10-16
 - Added: `enforcePrefixOrder` option to require grouped bullet order
