@@ -1447,6 +1447,16 @@ describe('flatlog validate title and release gates', () => {
     assert.strictEqual(result.code, 1)
     const parsed = JSON.parse(result.stdout)
     assert(parsed.errors.some(e => /File must start with a valid title\./.test(e.message)))
+    assert(!parsed.errors.some(e => /Title not found\.|Duplicate title found\./.test(e.message)))
+  })
+
+  it('reports only the start-of-file error when the title is missing', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '## 1.0.0 - 2024-01-01\n- Initial release\n')
+    const result = await runCli(['validate', '--json'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    const parsed = JSON.parse(result.stdout)
+    assert.strictEqual(parsed.errors.length, 1)
+    assert.match(parsed.errors[0].message, /File must start with a valid title\./)
   })
 
   it('does not treat a bullet containing the title pattern as a title', async () => {
@@ -1585,6 +1595,14 @@ describe('flatlog diagnostics', () => {
     const parsed = JSON.parse(result.stdout)
     assert.strictEqual(parsed.errors.length, 1)
     assert.match(parsed.errors[0].message, /Invalid version header/)
+  })
+
+  it('still checks version order across a malformed header', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## 2.0.0 - 2024-02-01\n- Added: two.\n\n## 1.0 - 2024-01-15\n- Added: one.\n\n## 3.0.0 - 2024-01-01\n- Added: three.\n')
+    const result = await runCli(['validate', '--json'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    const parsed = JSON.parse(result.stdout)
+    assert(parsed.errors.some(e => /Version 3\.0\.0 is out of order \(should come before 2\.0\.0\)\./.test(e.message)))
   })
 
   it('get-version writes a message to stderr and nothing to stdout when there are no releases', async () => {

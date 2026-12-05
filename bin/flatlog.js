@@ -631,20 +631,18 @@ lines.forEach((rawLine, index) => {
     return
   }
 
-  if (titleRegex.test(line)) {
+  if (titleFound && titleRegex.test(line)) {
     report.errors.push({ line: lineNum, message: 'Duplicate title found.' })
   } else if (headerPrefix && line.startsWith(headerPrefix)) {
     report.errors.push({ line: lineNum, message: `Invalid version header. Expected "${config.versionPattern}".` })
-    currentVersion = INVALID_HEADER
-    currentVersionNormalized = null
-    currentVersionDate = null
+    if (!currentVersion) currentVersion = INVALID_HEADER
     maxBulletRank = -1
   } else {
     report.errors.push({ line: lineNum, message: 'Unexpected content.' })
   }
 })
 
-if (!titleFound) {
+if (isFirstContentLine) {
   report.errors.push({ line: 0, message: 'Title not found.' })
 }
 
@@ -662,6 +660,7 @@ if (expectedVersion) {
 
 if (report.errors.length > 0) report.success = false
 
+// --- COMMAND: GET-VERSION ---
 if (command === 'get-version') {
   const versionToPrint = argv.stable ? latestStableVersion : report.metadata.topmostVersion
   if (!versionToPrint) {
