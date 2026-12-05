@@ -989,7 +989,7 @@ describe('flatlog semver handling', () => {
     const result = await runCli(['validate', '--json'], { cwd: testDir })
     const parsed = JSON.parse(result.stdout)
     assert.strictEqual(parsed.success, false)
-    assert(parsed.errors.some(e => /Unexpected content/.test(e.message)))
+    assert(parsed.errors.some(e => /Invalid version header/.test(e.message)))
   })
 
   it('exits 0 for a hyphenated prerelease identifier in a header', async () => {
@@ -1569,5 +1569,49 @@ describe('flatlog config and CLI crash guards', () => {
     assert.strictEqual(result.code, 1)
     assert.match(result.stderr, /titlePattern.*does not match/)
     assert(!fs.existsSync(path.join(testDir, 'CHANGELOG.md')))
+  })
+})
+
+describe('flatlog diagnostics', () => {
+  let testDir
+
+  beforeEach(() => { testDir = tmpTestDir('diagnostics') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  it('reports exactly one error for a malformed header followed by a bullet', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## 1.0 - 2024-01-01\n- Added: one.\n')
+    const result = await runCli(['validate', '--json'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    const parsed = JSON.parse(result.stdout)
+    assert.strictEqual(parsed.errors.length, 1)
+    assert.match(parsed.errors[0].message, /Invalid version header/)
+  })
+
+  it('get-version writes a message to stderr and nothing to stdout when there are no releases', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n')
+    const result = await runCli(['get-version'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /No releases found/)
+    assert.strictEqual(result.stdout, '')
+  })
+
+  it('get-release-notes names the missing version on stderr', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    const result = await runCli(['get-release-notes', '9.9.9'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Version 9\.9\.9 not found/)
+    assert.strictEqual(result.stdout, '')
+  })
+
+  it('get-version --stable reports when no stable release exists', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## 1.0.0-rc.1 - 2024-01-01\n- Added: only prerelease.\n')
+    const result = await runCli(['get-version', '--stable'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /No stable release found/)
+  })
+
+  it('help mentions -- for bullet text', async () => {
+    const result = await runCli(['--help'])
+    assert.match(result.stdout, /Use -- before/)
   })
 })

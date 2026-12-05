@@ -34,6 +34,7 @@ npx @nilambar/flatlog init
 ```bash
 flatlog init                         # Generate CHANGELOG.md
 flatlog bullet "Fixed: typo"         # Insert a bullet item under the active placeholder
+flatlog bullet -- "- leading dash"   # Use -- before text that starts with a dash
 flatlog release <version>            # Promote placeholder to a versioned release header
 flatlog next                         # Add a new unreleased block (use this after a release)
 flatlog validate                     # Audit changelog structure
@@ -58,6 +59,8 @@ flatlog release 1.2.0                # Publish when ready
 ```
 
 By default all commands target `CHANGELOG.md`. Use `--file` / `-f` to target a different file.
+
+Arguments that start with a dash need `--` before them.
 
 ## Exit codes
 

@@ -148,7 +148,8 @@ Usage: flatlog <command> [options]
 
 Commands:
   init                   Create a new changelog
-  bullet "<Prefix: text>" Insert a bullet item (e.g. "Fixed: typo")
+  bullet "<Prefix: text>" Insert a bullet item (e.g. "Fixed: typo"). Use -- before
+                          text that starts with a dash
   release <version>      Promote placeholder to a versioned release header
   next                   Add a new unreleased block (use this after a release)
   validate [<version>]   Validate changelog structure. If <version> is given,
@@ -218,6 +219,11 @@ const versionIsFirst = config.versionPattern.indexOf('{{version}}') < config.ver
 const versionGroup = versionIsFirst ? 1 : 2
 const dateGroup = versionIsFirst ? 2 : 1
 const compiledPlaceholderRegex = new RegExp(`^${escapedPattern.replace('\\{\\{version\\}\\}', escapeRegex(universalToken))}$`)
+const versionTokenIndex = Math.min(
+  ...['{{version}}', 'YYYY-MM-DD'].map(token => config.versionPattern.indexOf(token)).filter(idx => idx !== -1)
+)
+const headerPrefix = versionTokenIndex === Infinity ? '' : config.versionPattern.slice(0, versionTokenIndex)
+const INVALID_HEADER = 'invalid-header'
 
 const titleRegex = new RegExp(config.titlePattern)
 const prefixEscaped = config.allowedPrefixes.map(escapeRegex).join('|')
@@ -627,6 +633,12 @@ lines.forEach((rawLine, index) => {
 
   if (titleRegex.test(line)) {
     report.errors.push({ line: lineNum, message: 'Duplicate title found.' })
+  } else if (headerPrefix && line.startsWith(headerPrefix)) {
+    report.errors.push({ line: lineNum, message: `Invalid version header. Expected "${config.versionPattern}".` })
+    currentVersion = INVALID_HEADER
+    currentVersionNormalized = null
+    currentVersionDate = null
+    maxBulletRank = -1
   } else {
     report.errors.push({ line: lineNum, message: 'Unexpected content.' })
   }
@@ -650,10 +662,12 @@ if (expectedVersion) {
 
 if (report.errors.length > 0) report.success = false
 
-// --- COMMAND: GET-VERSION ---
 if (command === 'get-version') {
   const versionToPrint = argv.stable ? latestStableVersion : report.metadata.topmostVersion
-  if (!versionToPrint) process.exit(1)
+  if (!versionToPrint) {
+    console.error(`${RED}Error: ${argv.stable ? 'No stable release found.' : 'No releases found.'}${RESET}`)
+    process.exit(1)
+  }
   console.log(versionToPrint)
   process.exit(0)
 }
@@ -667,7 +681,10 @@ if (command === 'get-release-notes') {
   }
   const defaultVersion = argv.stable ? latestStableVersion : report.metadata.topmostVersion
   const targetVersion = requestedVersion || defaultVersion
-  if (!targetVersion) process.exit(1)
+  if (!targetVersion) {
+    console.error(`${RED}Error: ${argv.stable ? 'No stable release found.' : 'No releases found.'}${RESET}`)
+    process.exit(1)
+  }
 
   let capture = false
   let found = false
@@ -692,7 +709,10 @@ if (command === 'get-release-notes') {
     }
   }
 
-  if (!found) process.exit(1)
+  if (!found) {
+    console.error(`${RED}Error: Version ${targetVersion} not found.${RESET}`)
+    process.exit(1)
+  }
   console.log(notes.join('\n'))
   process.exit(0)
 }
