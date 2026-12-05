@@ -1344,3 +1344,56 @@ describe('flatlog validate --fix', () => {
     assert.match(result.stderr, /--fix.*not supported by the "get-version" command/)
   })
 })
+
+describe('flatlog validate title and release gates', () => {
+  let testDir
+
+  beforeEach(() => { testDir = tmpTestDir('title-gate') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  it('exits 1 when the file starts with a version header', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '## 1.0.0 - 2024-01-01\n- Initial release\n')
+    const result = await runCli(['validate', '--json'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    const parsed = JSON.parse(result.stdout)
+    assert(parsed.errors.some(e => /File must start with a valid title\./.test(e.message)))
+  })
+
+  it('exits 1 for a 0-byte file', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '')
+    const result = await runCli(['validate', '--json'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    const parsed = JSON.parse(result.stdout)
+    assert(parsed.errors.some(e => /Title not found\./.test(e.message)))
+  })
+
+  it('exits 1 when the title appears after a release header', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '## 1.0.0 - 2024-01-01\n- Initial release\n\n# Test Changelog\n')
+    const result = await runCli(['validate', '--json'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    const parsed = JSON.parse(result.stdout)
+    assert(parsed.errors.some(e => /File must start with a valid title\./.test(e.message)))
+  })
+
+  it('does not treat a bullet containing the title pattern as a title', async () => {
+    fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ titlePattern: 'Changelog' }))
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## 1.0.0 - 2024-01-01\n- Added: Changelog in a bullet.\n')
+    const result = await runCli(['validate'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+  })
+
+  it('still reports a duplicate title lower in the file', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## 1.0.0 - 2024-01-01\n- Initial release\n\n# Test Changelog\n')
+    const result = await runCli(['validate', '--json'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    const parsed = JSON.parse(result.stdout)
+    assert(parsed.errors.some(e => /Duplicate title found\./.test(e.message)))
+  })
+
+  it('exits 1 with a mismatch when a version is expected but no releases exist', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n')
+    const result = await runCli(['validate', '1.0.0'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /no releases/)
+  })
+})

@@ -472,6 +472,7 @@ if (argv.fix && config.enforcePrefixOrder) {
 
 const report = { success: true, errors: [], warnings: [], metadata: { releasesChecked: 0, topmostVersion: null } }
 let titleFound = false
+let isFirstContentLine = true
 let currentVersion = null
 let currentVersionNormalized = null
 let currentVersionDate = null
@@ -485,10 +486,13 @@ lines.forEach((rawLine, index) => {
   const line = rawLine.trim()
   if (!line) return
 
-  if (titleRegex.test(line)) {
-    if (titleFound) report.errors.push({ line: lineNum, message: 'Duplicate title found.' })
-    titleFound = true
-    return
+  if (isFirstContentLine) {
+    isFirstContentLine = false
+    if (titleRegex.test(line)) {
+      titleFound = true
+      return
+    }
+    report.errors.push({ line: lineNum, message: 'File must start with a valid title.' })
   }
 
   if (rawLine !== rawLine.trimStart()) {
@@ -573,21 +577,25 @@ lines.forEach((rawLine, index) => {
     return
   }
 
-  if (!titleFound && index === 0) {
-    report.errors.push({ line: lineNum, message: 'File must start with a valid title.' })
+  if (titleRegex.test(line)) {
+    report.errors.push({ line: lineNum, message: 'Duplicate title found.' })
   } else {
-    if (!titleRegex.test(line) && !compiledVersionRegex.test(line) && !compiledPlaceholderRegex.test(line) && !line.startsWith(config.bulletSign)) {
-      report.errors.push({ line: lineNum, message: 'Unexpected content.' })
-    }
+    report.errors.push({ line: lineNum, message: 'Unexpected content.' })
   }
 })
+
+if (!titleFound) {
+  report.errors.push({ line: 0, message: 'Title not found.' })
+}
 
 report.metadata.releasesChecked = versionsFound.length
 
 if (expectedVersion) {
   if (hasPlaceholder) {
     report.errors.push({ line: 0, message: 'Unreleased block found. Run "flatlog release <version>" before publishing.' })
-  } else if (report.metadata.topmostVersion && normalizeVersion(expectedVersion) !== normalizeVersion(report.metadata.topmostVersion)) {
+  } else if (!report.metadata.topmostVersion) {
+    report.errors.push({ line: 0, message: `Version mismatch: expected ${expectedVersion} but changelog has no releases.` })
+  } else if (normalizeVersion(expectedVersion) !== normalizeVersion(report.metadata.topmostVersion)) {
     report.errors.push({ line: 0, message: `Version mismatch: expected ${expectedVersion} but changelog has ${report.metadata.topmostVersion}.` })
   }
 }
