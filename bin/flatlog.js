@@ -334,6 +334,8 @@ function auditLines (lines) {
   let maxBulletRank = -1
   let openRelease = null
   const versionsFound = []
+  // The initial-release bullet is only valid in the last (oldest) block of the file.
+  const oldestHeaderIdx = lines.findLastIndex(l => compiledVersionRegex.test(l.trim()) || compiledPlaceholderRegex.test(l.trim()))
   const closeRelease = () => {
     if (openRelease && openRelease.bullets === 0) {
       report.errors.push({ line: openRelease.line, message: `Release ${openRelease.version} has no entries.` })
@@ -423,6 +425,9 @@ function auditLines (lines) {
       if (openRelease) openRelease.bullets++
 
       const isInitialRelease = line === assembledInitialRelease
+      if (isInitialRelease && index < oldestHeaderIdx) {
+        report.errors.push({ line: lineNum, message: `"${config.initialReleaseText}" is allowed only in the oldest release.` })
+      }
       const prefixMatch = validationRegex.exec(line)
       const isValidPrefix = prefixMatch !== null
 

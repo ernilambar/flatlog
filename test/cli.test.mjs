@@ -1733,6 +1733,43 @@ describe('flatlog enforceCapitalization', () => {
   })
 })
 
+describe('flatlog initial release placement', () => {
+  let testDir
+
+  beforeEach(() => { testDir = tmpTestDir('initial-release') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  it('rejects the initial-release bullet in a newer release', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## 2.0.0 - 2024-02-01\n- Initial release\n\n## 1.0.0 - 2024-01-01\n- Initial release\n')
+    const result = await runCli(['validate', '--json'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    const parsed = JSON.parse(result.stdout)
+    assert.deepStrictEqual(parsed.errors, [{ line: 4, message: '"Initial release" is allowed only in the oldest release.' }])
+  })
+
+  it('rejects the initial-release bullet in the unreleased block when releases exist', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Initial release\n\n## 1.0.0 - 2024-01-01\n- Initial release\n')
+    const result = await runCli(['validate', '--json'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    const parsed = JSON.parse(result.stdout)
+    assert(parsed.errors.some(e => e.line === 4 && /allowed only in the oldest release/.test(e.message)))
+  })
+
+  it('accepts the initial-release bullet in an unreleased block with no releases', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Initial release\n')
+    const result = await runCli(['validate'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+  })
+
+  it('uses the configured initialReleaseText in the message', async () => {
+    fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ initialReleaseText: 'First version' }))
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## 2.0.0 - 2024-02-01\n- First version\n\n## 1.0.0 - 2024-01-01\n- First version\n')
+    const result = await runCli(['validate'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /CHANGELOG\.md:4: error: "First version" is allowed only in the oldest release\./)
+  })
+})
+
 describe('flatlog config and CLI crash guards', () => {
   let testDir
 

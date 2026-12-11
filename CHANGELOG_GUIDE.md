@@ -70,6 +70,7 @@ With an active unreleased block (topmost, literal placeholder text — not a rea
 | `Version X is out of order (should come before Y).` | Sort version headers newest to oldest. |
 | `Bullet found before any version header.` | Bullets must sit under a version header (or the unreleased placeholder), never above it. |
 | `Invalid prefix. Allowed: ...` | Start the bullet with one of the allowed prefixes, or use the exact initial-release text for the first release. |
+| `"Initial release" is allowed only in the oldest release.` | Use the initial-release line only in the bottom release. Give newer releases normal prefixed bullets. |
 | `Bullet text must not start with a lowercase word.` | Capitalize the first word after the prefix, or wrap a lowercase name in backticks (`` `npm` ``). |
 | `Bullet "X" is out of order.` | Run `flatlog validate --fix`, or move the bullet into its prefix group so each block reads `Added:` → `Changed:` → `Fixed:`. |
 | `Indented bullets are not allowed. Use flat lists only.` | Remove leading whitespace/tabs before `- `. |
