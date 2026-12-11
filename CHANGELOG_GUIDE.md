@@ -65,6 +65,7 @@ With an active unreleased block (topmost, literal placeholder text — not a rea
 | `Unreleased block must be at the top of the changelog.` | Move the `## X.X.X - YYYY-MM-DD` block above all versioned headers. |
 | `Invalid date: ...` | Use a real, parseable `YYYY-MM-DD` date in version headers. |
 | `Version X is listed more than once.` | Remove or merge the duplicate version header. |
+| `Release X has no entries.` | Every release needs at least one bullet. Add entries or remove the empty header. |
 | `Version X is out of order (should come before Y).` | Sort version headers newest to oldest. |
 | `Bullet found before any version header.` | Bullets must sit under a version header (or the unreleased placeholder), never above it. |
 | `Invalid prefix. Allowed: ...` | Start the bullet with one of the allowed prefixes, or use the exact initial-release text for the first release. |

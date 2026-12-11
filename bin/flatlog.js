@@ -321,7 +321,14 @@ function auditLines (lines) {
   let hasPlaceholder = false
   let latestStableVersion = null
   let maxBulletRank = -1
+  let openRelease = null
   const versionsFound = []
+  const closeRelease = () => {
+    if (openRelease && openRelease.bullets === 0) {
+      report.errors.push({ line: openRelease.line, message: `Release ${openRelease.version} has no entries.` })
+    }
+    openRelease = null
+  }
 
   lines.forEach((rawLine, index) => {
     const lineNum = index + 1
@@ -339,6 +346,7 @@ function auditLines (lines) {
 
     if (rawLine !== rawLine.trimStart()) {
       if (line.startsWith(config.bulletSign)) {
+        if (openRelease) openRelease.bullets++
         report.errors.push({ line: lineNum, message: 'Indented bullets are not allowed. Use flat lists only.' })
         return
       }
@@ -349,6 +357,7 @@ function auditLines (lines) {
     }
 
     if (compiledPlaceholderRegex.test(line)) {
+      closeRelease()
       if (versionsFound.length > 0 || currentVersion) {
         report.errors.push({ line: lineNum, message: 'Unreleased block must be at the top of the changelog.' })
       }
@@ -364,6 +373,8 @@ function auditLines (lines) {
       const extractedVersion = versionMatch[versionGroup]
       const extractedDate = versionMatch[dateGroup]
       const normalizedVersion = normalizeVersion(extractedVersion)
+      closeRelease()
+      openRelease = { version: extractedVersion, line: lineNum, bullets: 0 }
       if (!report.metadata.topmostVersion) report.metadata.topmostVersion = extractedVersion
       if (!latestStableVersion && normalizedVersion && semver.prerelease(normalizedVersion) === null) latestStableVersion = extractedVersion
 
@@ -398,6 +409,7 @@ function auditLines (lines) {
         report.errors.push({ line: lineNum, message: 'Bullet found before any version header.' })
         return
       }
+      if (openRelease) openRelease.bullets++
 
       const isInitialRelease = line === assembledInitialRelease
       const prefixMatch = validationRegex.exec(line)
@@ -423,6 +435,7 @@ function auditLines (lines) {
     if (titleFound && titleRegex.test(line)) {
       report.errors.push({ line: lineNum, message: 'Duplicate title found.' })
     } else if (headerPrefix && line.startsWith(headerPrefix)) {
+      closeRelease()
       report.errors.push({ line: lineNum, message: `Invalid version header. Expected "${config.versionPattern}".` })
       if (!currentVersion) currentVersion = INVALID_HEADER
       maxBulletRank = -1
@@ -430,6 +443,7 @@ function auditLines (lines) {
       report.errors.push({ line: lineNum, message: 'Unexpected content.' })
     }
   })
+  closeRelease()
 
   if (isFirstContentLine) {
     report.errors.push({ line: 0, message: 'Title not found.' })

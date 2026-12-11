@@ -1591,6 +1591,51 @@ describe('flatlog write commands refuse invalid files', () => {
   })
 })
 
+describe('flatlog empty releases', () => {
+  let testDir
+
+  beforeEach(() => { testDir = tmpTestDir('empty-release') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  it('reports a release with no bullets between two releases', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## 2.0.0 - 2024-02-01\n- Fixed: x\n\n## 1.1.0 - 2024-01-15\n\n## 1.0.0 - 2024-01-01\n- Initial release\n')
+    const result = await runCli(['validate', '--json'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    const parsed = JSON.parse(result.stdout)
+    assert.deepStrictEqual(parsed.errors, [{ line: 6, message: 'Release 1.1.0 has no entries.' }])
+  })
+
+  it('reports the last release when it has no bullets', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## 1.0.0 - 2024-01-01\n')
+    const result = await runCli(['validate'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /CHANGELOG\.md:3: error: Release 1\.0\.0 has no entries\./)
+  })
+
+  it('does not report an empty unreleased block as an empty release', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n\n## 1.0.0 - 2024-01-01\n- Initial release\n')
+    const result = await runCli(['validate'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+  })
+
+  it('reports only the indentation error when a release has only indented bullets', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## 1.0.0 - 2024-01-01\n  - Initial release\n')
+    const result = await runCli(['validate', '--json'], { cwd: testDir })
+    const parsed = JSON.parse(result.stdout)
+    assert(parsed.errors.some(e => /Indented bullets/.test(e.message)))
+    assert(!parsed.errors.some(e => /has no entries/.test(e.message)))
+  })
+
+  it('bullet refuses a changelog with an empty release', async () => {
+    const original = '# Test Changelog\n\n## 1.1.0 - 2024-01-15\n\n## 1.0.0 - 2024-01-01\n- Initial release\n'
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), original)
+    const result = await runCli(['bullet', 'Fixed: typo'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Release 1\.1\.0 has no entries\./)
+    assert.strictEqual(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), original)
+  })
+})
+
 describe('flatlog config and CLI crash guards', () => {
   let testDir
 
