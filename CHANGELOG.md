@@ -1,6 +1,7 @@
 # flatlog Changelog
 
 ## X.X.X - YYYY-MM-DD
+- Added: `validate` warns about an empty unreleased block
 - Changed: `validate` reports a release with no bullets as an error
 - Changed: `get-version` and `get-release-notes` refuse a changelog that fails validation
 - Changed: Bullet text must not start with an all-lowercase word (disable with `enforceCapitalization: false`)

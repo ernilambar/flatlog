@@ -77,6 +77,7 @@ With an active unreleased block (topmost, literal placeholder text — not a rea
 | `Indented bullets are not allowed. Use flat lists only.` | Remove leading whitespace/tabs before `- `. |
 | `Indented version headers are not allowed. Use flat headers only.` | Remove leading whitespace before `##`. |
 | `Unexpected content.` | Delete stray lines — only the title, version headers, the placeholder, and bullets are allowed. |
+| `Unreleased block is empty.` | Add bullets to the `## X.X.X - YYYY-MM-DD` block or remove it (warning only; `validate <version>` fails on any unreleased block). |
 | `Line too long (N chars, max 120).` | Shorten the bullet text (warning only, won't fail validation on its own). |
 
 ## 4. Pre-flight checklist

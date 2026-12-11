@@ -345,7 +345,8 @@ function auditLines (lines) {
   const oldestHeaderIdx = lines.findLastIndex(l => compiledVersionRegex.test(l.trim()) || compiledPlaceholderRegex.test(l.trim()))
   const closeRelease = () => {
     if (openRelease && openRelease.bullets === 0) {
-      report.errors.push({ line: openRelease.line, message: `Release ${openRelease.version} has no entries.` })
+      if (openRelease.version === null) report.warnings.push({ line: openRelease.line, message: 'Unreleased block is empty.' })
+      else report.errors.push({ line: openRelease.line, message: `Release ${openRelease.version} has no entries.` })
     }
     openRelease = null
   }
@@ -381,6 +382,7 @@ function auditLines (lines) {
       if (versionsFound.length > 0 || currentVersion) {
         report.errors.push({ line: lineNum, message: 'Unreleased block must be at the top of the changelog.' })
       }
+      openRelease = { version: null, line: lineNum, bullets: 0 }
       currentVersion = 'placeholder'
       currentVersionNormalized = null
       hasPlaceholder = true

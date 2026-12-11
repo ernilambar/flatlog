@@ -1803,6 +1803,43 @@ describe('flatlog prefix spacing', () => {
   })
 })
 
+describe('flatlog empty unreleased block', () => {
+  let testDir
+  const EMPTY_PLACEHOLDER = '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n\n## 1.0.0 - 2024-01-01\n- Initial release\n'
+
+  beforeEach(() => { testDir = tmpTestDir('empty-placeholder') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  it('validate warns and still exits 0', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), EMPTY_PLACEHOLDER)
+    const result = await runCli(['validate', '--json'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    const parsed = JSON.parse(result.stdout)
+    assert.deepStrictEqual(parsed.errors, [])
+    assert.deepStrictEqual(parsed.warnings, [{ line: 3, message: 'Unreleased block is empty.' }])
+  })
+
+  it('validate warns about an empty unreleased block at the end of the file', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n')
+    const result = await runCli(['validate'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    assert.match(result.stderr, /CHANGELOG\.md:3: warning: Unreleased block is empty\./)
+  })
+
+  it('validate does not warn when the unreleased block has bullets', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CHANGELOG_WITH_PLACEHOLDER)
+    const result = await runCli(['validate', '--json'], { cwd: testDir })
+    const parsed = JSON.parse(result.stdout)
+    assert.deepStrictEqual(parsed.warnings, [])
+  })
+
+  it('the warning does not block bullet', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), EMPTY_PLACEHOLDER)
+    const result = await runCli(['bullet', 'Fixed: Typo'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+  })
+})
+
 describe('flatlog config and CLI crash guards', () => {
   let testDir
 
