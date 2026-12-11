@@ -1,0 +1,30 @@
+name: Setup Node
+description: Install the requested Node.js version with npm caching and install dependencies.
+
+inputs:
+  node-version:
+    description: Node.js version to install.
+    required: false
+    default: '22'
+  omit-dev:
+    description: Install production dependencies only.
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Install Node.js
+      uses: actions/setup-node@v7
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: 'npm'
+
+    - name: Install dependencies
+      shell: bash
+      run: |
+        if [ "${{ inputs.omit-dev }}" = "true" ]; then
+          npm ci --omit=dev
+        else
+          npm ci
+        fi

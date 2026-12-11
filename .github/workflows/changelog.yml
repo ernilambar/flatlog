@@ -3,8 +3,16 @@ name: Validate changelog
 on:
   push:
     branches: [main]
+    paths:
+      - 'CHANGELOG.md'
+      - '.flatlogrc.json'
+      - 'package.json'
   pull_request:
     branches: [main]
+    paths:
+      - 'CHANGELOG.md'
+      - '.flatlogrc.json'
+      - 'package.json'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -22,11 +30,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: ./.github/actions/setup
         with:
-          node-version: 22
-          cache: 'npm'
-
-      - run: npm ci
+          omit-dev: 'true'
 
       - run: node bin/flatlog.js validate --file CHANGELOG.md
