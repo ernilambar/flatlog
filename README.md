@@ -34,7 +34,6 @@ npx @nilambar/flatlog init
 ```bash
 flatlog init                         # Generate CHANGELOG.md
 flatlog bullet "Fixed: Typo"         # Insert a bullet item under the active placeholder
-flatlog bullet -- "- leading dash"   # Use -- before text that starts with a dash
 flatlog release <version>            # Promote placeholder to a versioned release header
 flatlog next                         # Add a new unreleased block (use this after a release)
 flatlog validate                     # Audit changelog structure
@@ -55,8 +54,11 @@ flatlog --help, -h                   # Show usage help
 ```bash
 flatlog next                         # Start tracking the next version
 flatlog bullet "Added: New feature"  # Add entries as you work
-flatlog release 1.2.0                # Publish when ready
+flatlog release 1.2.0                # Promote the unreleased block when ready
+flatlog validate 1.2.0               # CI gate before publishing: fails on any unreleased block
 ```
+
+Run `flatlog next` only after the release is tagged and published. An unreleased block, even an empty one, makes `validate <version>` fail.
 
 By default all commands target `CHANGELOG.md`. Use `--file` / `-f` to target a different file.
 
@@ -69,13 +71,15 @@ All commands exit `0` on success and `1` on failure.
 | Command | Exits `1` when |
 | --- | --- |
 | `init` | the target file already exists, or it cannot be written |
-| `bullet` | the file is missing or fails validation, no bullet text is given, the text spans more than one line, or the prefix is not in `allowedPrefixes` |
+| `bullet` | the file is missing or fails validation, no bullet text is given, the text spans more than one line, or the text breaks a bullet rule (prefix, spacing, capitalization) |
 | `release` | the file is missing or fails validation, `<version>` is invalid, already listed, or older than the current release, or no placeholder exists |
 | `next` | the file is missing or fails validation, or an unreleased block already exists |
 | `validate` | any validation error is found |
 | `get-version` | the file fails validation, no released version exists, or no stable release exists with `--stable` |
 | `get-release-notes` | the file fails validation, the requested version (or any release) is not found |
 | any | no command is given, the command or an option is unknown, a recognized option is not supported by the command, or `--file` has no value |
+
+Warnings (line too long, a date newer than a later version's, an empty unreleased block) are printed by `validate` but never change the exit code, and never block other commands.
 
 ## JSON output
 
@@ -140,6 +144,19 @@ Copy the shipped `.flatlogrc.json` example into your project root, then customiz
   "enforceCapitalization": false
 }
 ```
+
+## Upgrading from 2.x
+
+3.0.0 is stricter. A changelog that passed `validate` on 2.x can fail with no edit. Run `flatlog validate` after upgrading and fix what it reports:
+
+| Now an error | Fix |
+| --- | --- |
+| A release with no bullets | Add entries or remove the header |
+| `- Initial release` in any release but the oldest | Replace it with prefixed bullets |
+| A tab or extra spaces after the prefix (`- Fixed:\tfoo`) | Use exactly one space |
+| A lowercase first word (`- Fixed: crash on launch`) | Capitalize it, put names in backticks, or set `"enforceCapitalization": false` |
+
+Commands that were lenient now refuse a changelog with validation errors: `bullet`, `release` and `next` won't write to it, and `get-version` and `get-release-notes` won't read from it. An empty unreleased block is now a warning on `validate`.
 
 ## AI agents
 

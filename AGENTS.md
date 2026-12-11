@@ -25,9 +25,10 @@ There is no build step (plain Node.js, no compilation) and no type checker (plai
 ## Conventions
 
 - **CommonJS only** — use `require()` / `module.exports`, never `import` / `export`.
-- **Tabs for indentation** in `.js` files (spaces only in `.md`, `.json`, `.yml`).
+- **2-space indentation** in all files (enforced by neostandard for `.js`).
 - **Standard JS style** — no semicolons, single quotes, no trailing commas.
 - **Entry point** is `bin/flatlog.js`; keep CLI argument parsing there.
+- **Validation** lives in one place, `auditLines()`. Every command except `init` and `validate` calls `refuseIfInvalid()` first, so a new rule there applies to all commands.
 - **Configuration** is loaded from `.flatlogrc.json` if present — never hardcode defaults that users can override.
 - **Changelog entries** — read `CHANGELOG_GUIDE.md` before editing `CHANGELOG.md`.
 

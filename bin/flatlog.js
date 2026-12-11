@@ -8,7 +8,7 @@
  * - release <version>                        : Promotes the unreleased placeholder to a versioned release header.
  * - next                                     : Adds a fresh unreleased block after a release.
  * - validate [<version>] [--json] [--quiet] [--fix] : Audits structural integrity, layout conventions, and rules.
- * - get-version                              : Extracts the highest parsed stable release version string.
+ * - get-version                              : Prints the topmost release version (--stable skips prereleases).
  * - get-release-notes [<version>]            : Isolates markdown bullet content for a release.
  */
 

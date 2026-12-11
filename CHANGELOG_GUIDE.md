@@ -2,6 +2,8 @@
 
 This project's `CHANGELOG.md` is checked by [flatlog](https://github.com/ernilambar/flatlog) — `flatlog validate` (often run in CI or a pre-commit hook). Follow this guide before adding or editing entries so validation passes on the first try.
 
+`flatlog bullet`, `release` and `next` refuse to change a file that fails validation. If one of them fails, run `flatlog validate` and fix the errors it lists before retrying.
+
 ## 0. Check for project overrides first
 
 If a `.flatlogrc.json` exists in the repo root, its values override the defaults below — read it first and follow it instead. Only fall back to the defaults in this guide if no `.flatlogrc.json` is present.
@@ -17,7 +19,8 @@ If a `.flatlogrc.json` exists in the repo root, its values override the defaults
 | Bullet prefix | line starts with `- ` followed by one of `Added:`, `Changed:`, `Fixed:`, then exactly one space |
 | Bullet text | first word after the prefix must not be all lowercase: `Crash`, `iOS` and `` `npm` `` pass, `crash` and `npm` fail (disable with `enforceCapitalization: false`) |
 | Bullet order | within a block, group bullets in `allowedPrefixes` order: `Added:` → `Changed:` → `Fixed:` (disable with `enforcePrefixOrder: false`) |
-| First release exception | its sole bullet may instead read exactly `- Initial release` |
+| Initial release | only the oldest (bottom) release may use the line `- Initial release` |
+| Release entries | every release needs at least one bullet; an empty unreleased block is a warning |
 | Bullets | flat — never indented, never nested |
 | Version headers | flat — never indented |
 | Line length | ≤ 120 characters (warning, not a hard error) |
@@ -88,6 +91,9 @@ Before running `flatlog validate`:
 - [ ] Title line present once, at the top
 - [ ] Unreleased block (if any) is topmost
 - [ ] Version headers are newest-first, unique, with valid dates
-- [ ] Every bullet starts with `- ` + an allowed prefix (or is the initial-release line)
+- [ ] Every bullet starts with `- ` + an allowed prefix + exactly one space (or is the initial-release line)
+- [ ] The first word after the prefix is not all lowercase (put lowercase names in backticks)
+- [ ] Every release has at least one bullet
+- [ ] `- Initial release` appears only in the oldest release
 - [ ] Bullets within each block are grouped `Added:` → `Changed:` → `Fixed:`
 - [ ] No indented bullets or version headers, no stray lines
