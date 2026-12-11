@@ -1,6 +1,6 @@
 # flatlog Changelog
 
-## X.X.X - YYYY-MM-DD
+## 3.0.0 - 2026-12-11
 - Added: `validate` warns about an empty unreleased block
 - Changed: `validate` reports a release with no bullets as an error
 - Changed: `get-version` and `get-release-notes` refuse a changelog that fails validation
