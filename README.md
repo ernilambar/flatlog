@@ -33,7 +33,7 @@ npx @nilambar/flatlog init
 
 ```bash
 flatlog init                         # Generate CHANGELOG.md
-flatlog bullet "Fixed: typo"         # Insert a bullet item under the active placeholder
+flatlog bullet "Fixed: Typo"         # Insert a bullet item under the active placeholder
 flatlog bullet -- "- leading dash"   # Use -- before text that starts with a dash
 flatlog release <version>            # Promote placeholder to a versioned release header
 flatlog next                         # Add a new unreleased block (use this after a release)
@@ -54,7 +54,7 @@ flatlog --help, -h                   # Show usage help
 
 ```bash
 flatlog next                         # Start tracking the next version
-flatlog bullet "Added: new feature"  # Add entries as you work
+flatlog bullet "Added: New feature"  # Add entries as you work
 flatlog release 1.2.0                # Publish when ready
 ```
 
@@ -126,11 +126,20 @@ Copy the shipped `.flatlogrc.json` example into your project root, then customiz
   "allowedPrefixes": ["Added:", "Changed:", "Fixed:"],
   "initialReleaseText": "Initial release",
   "maxLineLength": 120,
-  "enforcePrefixOrder": true
+  "enforcePrefixOrder": true,
+  "enforceCapitalization": true
 }
 ```
 
 `enforcePrefixOrder` (default `true`) makes `validate` require bullets within each block to be grouped in `allowedPrefixes` order (`Added:` → `Changed:` → `Fixed:` by default); `bullet` inserts each entry at the end of its group. Run `flatlog validate --fix` to reorder bullets automatically; other errors still need manual fixes.
+
+`enforceCapitalization` (default `true`) makes `validate` and `bullet` reject a bullet whose first word after the prefix is all lowercase (`- Fixed: crash on launch`). Words with a capital anywhere pass (`iOS`, `macOS`, `jQuery`), as do words with no letter case (`404`, non-Latin scripts) and text in backticks. Write lowercase names in backticks (`` - Fixed: `npm ci` fails ``), or turn the rule off:
+
+```json
+{
+  "enforceCapitalization": false
+}
+```
 
 ## AI agents
 

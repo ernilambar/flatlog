@@ -25,7 +25,8 @@ const defaultConfig = {
   allowedPrefixes: ['Added:', 'Changed:', 'Fixed:'],
   initialReleaseText: 'Initial release',
   maxLineLength: 120,
-  enforcePrefixOrder: true
+  enforcePrefixOrder: true,
+  enforceCapitalization: true
 }
 
 // 2. Load Configuration Overrides if Present
@@ -36,7 +37,8 @@ const configSchema = {
   allowedPrefixes: 'array',
   initialReleaseText: 'string',
   maxLineLength: 'number',
-  enforcePrefixOrder: 'boolean'
+  enforcePrefixOrder: 'boolean',
+  enforceCapitalization: 'boolean'
 }
 
 const RED = '\x1b[31m'
@@ -148,7 +150,7 @@ Usage: flatlog <command> [options]
 
 Commands:
   init                   Create a new changelog
-  bullet "<Prefix: text>" Insert a bullet item (e.g. "Fixed: typo"). Use -- before
+  bullet "<Prefix: text>" Insert a bullet item (e.g. "Fixed: Typo"). Use -- before
                           text that starts with a dash
   release <version>      Promote placeholder to a versioned release header
   next                   Add a new unreleased block (use this after a release)
@@ -229,6 +231,15 @@ const titleRegex = new RegExp(config.titlePattern)
 const prefixEscaped = config.allowedPrefixes.map(escapeRegex).join('|')
 const bulletEscaped = escapeRegex(config.bulletSign)
 const validationRegex = new RegExp(`^${bulletEscaped}(${prefixEscaped})\\s.*$`)
+const capitalizationMessage = 'Bullet text must not start with a lowercase word.'
+
+// A bullet fails only when the first word after the prefix has lowercase letters and no uppercase ones.
+// Backticked text always passes; caseless words (digits, scripts without case) pass too.
+const isLowercaseStart = (line, prefix) => {
+  const firstWord = line.slice(config.bulletSign.length + prefix.length).trimStart().split(/\s/)[0]
+  if (firstWord.startsWith('`')) return false
+  return /\p{Ll}/u.test(firstWord) && !/\p{Lu}/u.test(firstWord)
+}
 
 const knownCommands = ['init', 'bullet', 'release', 'next', 'validate', 'get-version', 'get-release-notes']
 if (command && !knownCommands.includes(command)) {
@@ -426,6 +437,10 @@ function auditLines (lines) {
         if (rank > maxBulletRank) maxBulletRank = rank
       }
 
+      if (isValidPrefix && config.enforceCapitalization && isLowercaseStart(line, prefixMatch[1])) {
+        report.errors.push({ line: lineNum, message: capitalizationMessage })
+      }
+
       if (line.length > config.maxLineLength) {
         report.warnings.push({ line: lineNum, message: `Line too long (${line.length} chars, max ${config.maxLineLength}).` })
       }
@@ -471,7 +486,7 @@ if (command === 'bullet') {
 
   const bulletText = positionalArgs[0]
   if (!bulletText) {
-    console.error(`${RED}Error: Bullet text required. Usage: flatlog bullet "Fixed: typo"${RESET}`)
+    console.error(`${RED}Error: Bullet text required. Usage: flatlog bullet "Fixed: Typo"${RESET}`)
     process.exit(1)
   }
 
@@ -485,6 +500,11 @@ if (command === 'bullet') {
   if (!bulletMatch) {
     const emptyBody = config.allowedPrefixes.some(p => bulletLine === config.bulletSign + p)
     console.error(`${RED}Error: ${emptyBody ? 'Bullet text is empty.' : `Invalid prefix. Allowed: ${config.allowedPrefixes.join(', ')}`}${RESET}`)
+    process.exit(1)
+  }
+
+  if (config.enforceCapitalization && isLowercaseStart(bulletLine, bulletMatch[1])) {
+    console.error(`${RED}Error: ${capitalizationMessage}${RESET}`)
     process.exit(1)
   }
 

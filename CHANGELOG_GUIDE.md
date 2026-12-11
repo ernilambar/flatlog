@@ -15,6 +15,7 @@ If a `.flatlogrc.json` exists in the repo root, its values override the defaults
 | Version order | newest first by SemVer precedence, no duplicates |
 | Unreleased block (if any) | must be the topmost block, using literal placeholder `## X.X.X - YYYY-MM-DD` |
 | Bullet prefix | line starts with `- ` followed by one of `Added:`, `Changed:`, `Fixed:` |
+| Bullet text | first word after the prefix must not be all lowercase: `Crash`, `iOS` and `` `npm` `` pass, `crash` and `npm` fail (disable with `enforceCapitalization: false`) |
 | Bullet order | within a block, group bullets in `allowedPrefixes` order: `Added:` → `Changed:` → `Fixed:` (disable with `enforcePrefixOrder: false`) |
 | First release exception | its sole bullet may instead read exactly `- Initial release` |
 | Bullets | flat — never indented, never nested |
@@ -30,8 +31,8 @@ Published state, no unreleased work pending:
 # Changelog
 
 ## 1.1.0 - 2026-02-10
-- Added: support for custom output directory
-- Fixed: crash when config file is missing
+- Added: Support for custom output directory
+- Fixed: Crash when config file is missing
 
 ## 1.0.0 - 2026-01-05
 - Initial release
@@ -46,8 +47,8 @@ With an active unreleased block (topmost, literal placeholder text — not a rea
 - Added: `--dry-run` flag to preview changes
 
 ## 1.1.0 - 2026-02-10
-- Added: support for custom output directory
-- Fixed: crash when config file is missing
+- Added: Support for custom output directory
+- Fixed: Crash when config file is missing
 
 ## 1.0.0 - 2026-01-05
 - Initial release
@@ -69,6 +70,7 @@ With an active unreleased block (topmost, literal placeholder text — not a rea
 | `Version X is out of order (should come before Y).` | Sort version headers newest to oldest. |
 | `Bullet found before any version header.` | Bullets must sit under a version header (or the unreleased placeholder), never above it. |
 | `Invalid prefix. Allowed: ...` | Start the bullet with one of the allowed prefixes, or use the exact initial-release text for the first release. |
+| `Bullet text must not start with a lowercase word.` | Capitalize the first word after the prefix, or wrap a lowercase name in backticks (`` `npm` ``). |
 | `Bullet "X" is out of order.` | Run `flatlog validate --fix`, or move the bullet into its prefix group so each block reads `Added:` → `Changed:` → `Fixed:`. |
 | `Indented bullets are not allowed. Use flat lists only.` | Remove leading whitespace/tabs before `- `. |
 | `Indented version headers are not allowed. Use flat headers only.` | Remove leading whitespace before `##`. |
