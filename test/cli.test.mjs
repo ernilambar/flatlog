@@ -642,6 +642,13 @@ describe('flatlog validate <version>', () => {
     assert.match(result.stderr, /[Uu]nreleased/)
   })
 
+  it('exits 1 when an empty placeholder is present and a version is given', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n\n## 1.0.0 - 2024-01-01\n- Initial release\n')
+    const result = await runCli(['validate', '1.0.0'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Unreleased block found\./)
+  })
+
   it('--json reports version mismatch in errors', async () => {
     fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
     const result = await runCli(['validate', '9.9.9', '--json'], { cwd: testDir })
