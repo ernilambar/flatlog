@@ -16,14 +16,7 @@ Node.js >= 22.
 npm install -g @nilambar/flatlog
 ```
 
-Or with pnpm/yarn:
-
-```bash
-pnpm add -g @nilambar/flatlog
-yarn global add @nilambar/flatlog
-```
-
-No install, run once:
+Or run without installing:
 
 ```bash
 npx @nilambar/flatlog init
@@ -167,18 +160,9 @@ Other changes: `init` no longer writes an unreleased block and prints `Created C
 
 Point your AI agent at [CHANGELOG_GUIDE.md](CHANGELOG_GUIDE.md) (also shipped in `node_modules/@nilambar/flatlog/`) before it writes changelog entries — it documents the format `flatlog validate` enforces, with a worked example and an error-to-fix table.
 
-## Development
+## Contributing
 
-Requires Node.js >= 22. There is no build step — the CLI entry point is `bin/flatlog.js` (CommonJS).
-
-```bash
-npm ci          # install dependencies
-npm run lint    # lint with eslint (neostandard)
-npm run format  # auto-fix lint issues
-npm test        # run tests with node --test
-```
-
-Both `npm run lint` and `npm test` must pass before a change is ready. Bug reports and pull requests are welcome via the [issue tracker](https://github.com/ernilambar/flatlog/issues).
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
