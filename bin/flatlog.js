@@ -41,6 +41,12 @@ const configSchema = {
   enforceCapitalization: 'boolean'
 }
 
+// Piped stdout is asynchronous on some platforms, so process.exit() can cut off large output.
+// Make it blocking so every write is flushed before the process exits.
+if (process.stdout._handle && typeof process.stdout._handle.setBlocking === 'function') {
+  process.stdout._handle.setBlocking(true)
+}
+
 const RED = '\x1b[31m'
 const GREEN = '\x1b[32m'
 const YELLOW = '\x1b[33m'
@@ -249,12 +255,11 @@ const bulletErrorMessage = (line) => {
 }
 const capitalizationMessage = 'Bullet text must not start with a lowercase word.'
 
-// A bullet fails only when the first word after the prefix has lowercase letters and no uppercase ones.
-// Backticked text always passes; caseless words (digits, scripts without case) pass too.
+// A bullet fails only when the first word after the prefix starts with a lowercase letter and has no uppercase one.
+// Words that start with a backtick, digit, symbol or caseless script pass.
 const isLowercaseStart = (line, prefix) => {
   const firstWord = line.slice(config.bulletSign.length + prefix.length).trimStart().split(/\s/)[0]
-  if (firstWord.startsWith('`')) return false
-  return /\p{Ll}/u.test(firstWord) && !/\p{Lu}/u.test(firstWord)
+  return /^\p{Ll}/u.test(firstWord) && !/\p{Lu}/u.test(firstWord)
 }
 
 const knownCommands = ['init', 'bullet', 'release', 'next', 'validate', 'get-version', 'get-release-notes']
@@ -265,6 +270,18 @@ if (command && !knownCommands.includes(command)) {
 
 if (!command) {
   console.error(`${RED}Error: No command given. Run "flatlog --help" for usage.${RESET}`)
+  process.exit(1)
+}
+
+// Reject positional arguments beyond what the command takes
+const maxArgs = { init: 0, bullet: 1, release: 1, next: 0, validate: 1, 'get-version': 0, 'get-release-notes': 1 }
+if (positionalArgs.length - 1 > maxArgs[command]) {
+  console.error(`${RED}Error: Unexpected argument "${positionalArgs[maxArgs[command] + 1]}". Run "flatlog --help" for usage.${RESET}`)
+  process.exit(1)
+}
+
+if (command === 'get-release-notes' && argv.stable && positionalArgs.length > 1) {
+  console.error(`${RED}Error: Option "--stable" cannot be combined with a version.${RESET}`)
   process.exit(1)
 }
 
@@ -306,8 +323,6 @@ if (command === 'init') {
     .replace('YYYY-MM-DD', today)
 
   const boilerplate = `# ${customTitle}
-
-${livePlaceholderText}
 
 ${liveInitialReleaseHeader}
 ${assembledInitialRelease}
@@ -590,12 +605,7 @@ if (command === 'release') {
 
   const placeholderIdx = releaseLines.findIndex(line => compiledPlaceholderRegex.test(line.trim()))
   if (placeholderIdx === -1) {
-    console.error(`${RED}Error: No placeholder found. Add a placeholder block first.${RESET}`)
-    process.exit(1)
-  }
-
-  if (releaseLines.slice(0, placeholderIdx).some(line => compiledVersionRegex.test(line.trim()))) {
-    console.error(`${RED}Error: Unreleased block must be at the top. Move it above all releases first.${RESET}`)
+    console.error(`${RED}Error: No unreleased block found. Run "flatlog next" first.${RESET}`)
     process.exit(1)
   }
 
@@ -813,7 +823,7 @@ if (!report.success) {
 } else {
   if (!isQuiet) {
     let contextMeta = `${report.metadata.releasesChecked} release${report.metadata.releasesChecked !== 1 ? 's' : ''}`
-    if (expectedVersion) contextMeta += `, checked v${expectedVersion}`
+    if (expectedVersion) contextMeta += `, checked ${expectedVersion}`
     console.log(`${GREEN}✔${RESET} Valid (${contextMeta})`)
   }
   process.exit(0)

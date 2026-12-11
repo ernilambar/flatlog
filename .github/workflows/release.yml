@@ -31,7 +31,7 @@ jobs:
 
       - run: npm test
 
-      - run: node bin/flatlog.js validate --file CHANGELOG.md
+      - run: node bin/flatlog.js validate "$GITHUB_REF_NAME" --file CHANGELOG.md
 
       - name: Verify tag matches versions
         run: |

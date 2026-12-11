@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
+import { stripVTControlCharacters } from 'node:util'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const cliPath = path.join(__dirname, '..', 'bin', 'flatlog.js')
@@ -128,10 +129,19 @@ describe('flatlog init', () => {
     assert.match(content, /^# .*Changelog/m)
   })
 
-  it('created file contains placeholder line', async () => {
+  it('created file has no unreleased block and validates without warnings', async () => {
     await runCli(['init'], { cwd: testDir })
     const content = fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8')
-    assert.match(content, /## X\.X\.X - YYYY-MM-DD/)
+    assert.doesNotMatch(content, /## X\.X\.X - YYYY-MM-DD/)
+    const result = await runCli(['validate'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    assert.strictEqual(result.stderr, '')
+  })
+
+  it('next works on a freshly created file', async () => {
+    await runCli(['init'], { cwd: testDir })
+    const result = await runCli(['next'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
   })
 
   it('created file contains initial release header with today\'s local date', async () => {
@@ -414,7 +424,7 @@ describe('flatlog release', () => {
     fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
     const result = await runCli(['release', '2.0.0'], { cwd: testDir })
     assert.strictEqual(result.code, 1)
-    assert.match(result.stderr, /No placeholder found/)
+    assert.match(result.stderr, /No unreleased block found/)
   })
 
   it('exits 1 if version already exists', async () => {
@@ -532,6 +542,15 @@ describe('flatlog bullet --dry-run', () => {
     assert.match(result.stdout, /- Fixed: Typo/)
     const content = fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8')
     assert(!content.includes('Fixed: Typo'))
+  })
+
+  it('prints a large changelog in full when stdout is a pipe', async () => {
+    const bullets = Array.from({ length: 6000 }, (_, i) => `- Added: Entry number ${i} with enough text to pass the pipe buffer`)
+    const changelog = `# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n${bullets.join('\n')}\n`
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), changelog)
+    const result = await runCli(['bullet', 'Fixed: Typo', '--dry-run'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    assert.strictEqual(result.stdout.length, changelog.length + '- Fixed: Typo\n'.length)
   })
 })
 
@@ -1689,7 +1708,7 @@ describe('flatlog enforceCapitalization', () => {
   beforeEach(() => { testDir = tmpTestDir('capitalization') })
   afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
 
-  for (const bullet of ['- Fixed: Crash on launch', '- Fixed: iOS crash', '- Fixed: macOS build', '- Fixed: jQuery conflict', '- Fixed: `npm ci` fails', '- Fixed: 404 errors', '- Fixed: सुधार']) {
+  for (const bullet of ['- Fixed: Crash on launch', '- Fixed: iOS crash', '- Fixed: macOS build', '- Fixed: jQuery conflict', '- Fixed: `npm ci` fails', '- Fixed: 404 errors', '- Fixed: सुधार', '- Fixed: 3rd-party hooks', '- Fixed: --dry-run output', '- Fixed: (regression) crash']) {
     it(`passes ${bullet}`, async () => {
       fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), withBullet(bullet))
       const result = await runCli(['validate'], { cwd: testDir })
@@ -1697,7 +1716,7 @@ describe('flatlog enforceCapitalization', () => {
     })
   }
 
-  for (const bullet of ['- Fixed: crash on launch', '- Fixed: npm ci fails', '- Fixed: été update']) {
+  for (const bullet of ['- Fixed: crash on launch', '- Fixed: npm ci fails', '- Fixed: été update', '- Fixed: v2 API removed', '- Fixed: e.g. typo']) {
     it(`fails ${bullet}`, async () => {
       fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), withBullet(bullet))
       const result = await runCli(['validate', '--json'], { cwd: testDir })
@@ -1869,7 +1888,7 @@ describe('flatlog small fixes', () => {
   it('init prints the created file name', async () => {
     const result = await runCli(['init'], { cwd: testDir })
     assert.strictEqual(result.code, 0)
-    assert.strictEqual(result.stdout.replace(/\x1b\[[0-9;]*m/g, ''), '✔ Created CHANGELOG.md.\n')
+    assert.strictEqual(stripVTControlCharacters(result.stdout), '✔ Created CHANGELOG.md.\n')
   })
 
   it('init with --file prints the given file name', async () => {
@@ -1974,5 +1993,37 @@ describe('flatlog diagnostics', () => {
   it('help mentions -- for bullet text', async () => {
     const result = await runCli(['--help'])
     assert.match(result.stdout, /Use -- before/)
+  })
+})
+
+describe('flatlog unexpected arguments', () => {
+  let testDir
+
+  beforeEach(() => {
+    testDir = tmpTestDir('extra-args')
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+  })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  for (const args of [['validate', '1.0.0', 'junk'], ['next', 'junk'], ['get-version', 'junk'], ['get-release-notes', '1.0.0', 'junk'], ['release', '1.1.0', 'junk'], ['bullet', 'Fixed:', 'Typo'], ['init', 'junk', '--file', 'NEW.md']]) {
+    it(`${args.join(' ')} exits 1 and changes nothing`, async () => {
+      const result = await runCli(args, { cwd: testDir })
+      assert.strictEqual(result.code, 1)
+      assert.match(result.stderr, /Unexpected argument "(junk|Typo)"/)
+      assert.strictEqual(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), VALID_CHANGELOG)
+      assert(!fs.existsSync(path.join(testDir, 'NEW.md')))
+    })
+  }
+
+  it('get-release-notes rejects --stable with a version', async () => {
+    const result = await runCli(['get-release-notes', '1.0.0', '--stable'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /"--stable" cannot be combined with a version/)
+  })
+
+  it('validate <version> prints the version as given', async () => {
+    const result = await runCli(['validate', 'v1.0.0'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    assert.match(result.stdout, /checked v1\.0\.0\)/)
   })
 })

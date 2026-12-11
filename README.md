@@ -72,12 +72,12 @@ All commands exit `0` on success and `1` on failure.
 | --- | --- |
 | `init` | the target file already exists, or it cannot be written |
 | `bullet` | the file is missing or fails validation, no bullet text is given, the text spans more than one line, or the text breaks a bullet rule (prefix, spacing, capitalization) |
-| `release` | the file is missing or fails validation, `<version>` is invalid, already listed, or older than the current release, or no placeholder exists |
+| `release` | the file is missing or fails validation, `<version>` is invalid, already listed, or older than the current release, or the unreleased block is missing or empty |
 | `next` | the file is missing or fails validation, or an unreleased block already exists |
 | `validate` | any validation error is found |
 | `get-version` | the file fails validation, no released version exists, or no stable release exists with `--stable` |
 | `get-release-notes` | the file fails validation, the requested version (or any release) is not found |
-| any | no command is given, the command or an option is unknown, a recognized option is not supported by the command, or `--file` has no value |
+| any | no command is given, the command or an option is unknown, a recognized option is not supported by the command, an unexpected argument is given, or `--file` has no value |
 
 Warnings (line too long, a date newer than a later version's, an empty unreleased block) are printed by `validate` but never change the exit code, and never block other commands.
 
@@ -137,7 +137,7 @@ Copy the shipped `.flatlogrc.json` example into your project root, then customiz
 
 `enforcePrefixOrder` (default `true`) makes `validate` require bullets within each block to be grouped in `allowedPrefixes` order (`Added:` → `Changed:` → `Fixed:` by default); `bullet` inserts each entry at the end of its group. Run `flatlog validate --fix` to reorder bullets automatically; other errors still need manual fixes.
 
-`enforceCapitalization` (default `true`) makes `validate` and `bullet` reject a bullet whose first word after the prefix is all lowercase (`- Fixed: crash on launch`). Words with a capital anywhere pass (`iOS`, `macOS`, `jQuery`), as do words with no letter case (`404`, non-Latin scripts) and text in backticks. Write lowercase names in backticks (`` - Fixed: `npm ci` fails ``), or turn the rule off:
+`enforceCapitalization` (default `true`) makes `validate` and `bullet` reject a bullet whose first word after the prefix starts with a lowercase letter and has no capital (`- Fixed: crash on launch`, `- Fixed: v2 API`). Words with a capital anywhere pass (`iOS`, `macOS`, `jQuery`), as do words that start with a digit or symbol (`404`, `3rd-party`, `--dry-run`), non-Latin scripts and text in backticks. Write lowercase names in backticks (`` - Fixed: `npm ci` fails ``), or turn the rule off:
 
 ```json
 {
@@ -155,8 +155,13 @@ Copy the shipped `.flatlogrc.json` example into your project root, then customiz
 | `- Initial release` in any release but the oldest | Replace it with prefixed bullets |
 | A tab or extra spaces after the prefix (`- Fixed:\tfoo`) | Use exactly one space |
 | A lowercase first word (`- Fixed: crash on launch`) | Capitalize it, put names in backticks, or set `"enforceCapitalization": false` |
+| An extra argument (`flatlog validate 1.0.0 extra`, unquoted bullet text) | Remove it; quote bullet text |
+| `--stable` together with a version on `get-release-notes` | Pass one or the other |
+| `--file` with no value | Give the file name |
 
 Commands that were lenient now refuse a changelog with validation errors: `bullet`, `release` and `next` won't write to it, and `get-version` and `get-release-notes` won't read from it. An empty unreleased block is now a warning on `validate`.
+
+Other changes: `init` no longer writes an unreleased block and prints `Created CHANGELOG.md.`, so update scripts that parse its output. A `maxLineLength` that is not a positive whole number now falls back to the default with a warning.
 
 ## AI agents
 

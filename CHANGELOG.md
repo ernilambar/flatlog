@@ -4,14 +4,19 @@
 - Added: `validate` warns about an empty unreleased block
 - Changed: `validate` reports a release with no bullets as an error
 - Changed: `get-version` and `get-release-notes` refuse a changelog that fails validation
-- Changed: Bullet text must not start with an all-lowercase word (disable with `enforceCapitalization: false`)
+- Changed: Bullet text must not start with a lowercase word (disable with `enforceCapitalization: false`)
 - Changed: `- Initial release` is accepted only in the oldest release
 - Changed: Bullets require exactly one space after the prefix
 - Changed: `init` prints `Created CHANGELOG.md.`
+- Changed: `init` no longer adds an empty unreleased block
+- Changed: Unexpected arguments exit with an error
+- Changed: `get-release-notes` rejects `--stable` together with a version
 - Fixed: `bullet` rejects text that contains a line break
 - Fixed: `bullet`, `release` and `next` refuse to modify a changelog that fails validation
 - Fixed: `maxLineLength` accepts only positive whole numbers
 - Fixed: `--file` without a value exits with an error instead of using `CHANGELOG.md`
+- Fixed: `--dry-run` prints a large changelog in full when piped
+- Fixed: `validate v1.0.0` prints `checked v1.0.0` instead of `checked vv1.0.0`
 
 ## 2.1.0 - 2026-12-05
 - Changed: `validate` requires a title, rejects empty files, and fails `validate <version>` with no releases

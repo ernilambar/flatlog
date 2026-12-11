@@ -17,7 +17,7 @@ If a `.flatlogrc.json` exists in the repo root, its values override the defaults
 | Version order | newest first by SemVer precedence, no duplicates |
 | Unreleased block (if any) | must be the topmost block, using literal placeholder `## X.X.X - YYYY-MM-DD` |
 | Bullet prefix | line starts with `- ` followed by one of `Added:`, `Changed:`, `Fixed:`, then exactly one space |
-| Bullet text | first word after the prefix must not be all lowercase: `Crash`, `iOS` and `` `npm` `` pass, `crash` and `npm` fail (disable with `enforceCapitalization: false`) |
+| Bullet text | first word after the prefix must not start with a lowercase letter unless it has a capital: `Crash`, `iOS`, `3rd-party` and `` `npm` `` pass, `crash`, `npm` and `v2` fail (disable with `enforceCapitalization: false`) |
 | Bullet order | within a block, group bullets in `allowedPrefixes` order: `Added:` → `Changed:` → `Fixed:` (disable with `enforcePrefixOrder: false`) |
 | Initial release | only the oldest (bottom) release may use the line `- Initial release` |
 | Release entries | every release needs at least one bullet; an empty unreleased block is a warning |
@@ -81,6 +81,8 @@ With an active unreleased block (topmost, literal placeholder text — not a rea
 | `Indented version headers are not allowed. Use flat headers only.` | Remove leading whitespace before `##`. |
 | `Unexpected content.` | Delete stray lines — only the title, version headers, the placeholder, and bullets are allowed. |
 | `Unreleased block is empty.` | Add bullets to the `## X.X.X - YYYY-MM-DD` block or remove it (warning only; `validate <version>` fails on any unreleased block). |
+| `Unreleased block found. Run "flatlog release <version>" before publishing.` | `validate <version>` was run while the unreleased block is still on top. Release it first. |
+| `Version mismatch: expected X but changelog has Y.` | The topmost release is not the version passed to `validate <version>`. Fix the header or the argument. |
 | `Line too long (N chars, max 120).` | Shorten the bullet text (warning only, won't fail validation on its own). |
 
 ## 4. Pre-flight checklist
