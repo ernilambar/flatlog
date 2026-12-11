@@ -75,6 +75,10 @@ if (fs.existsSync(configPath)) {
         console.warn(`${YELLOW}Warning: Config "${key}" cannot be empty. Using default.${RESET}`)
         continue
       }
+      if (key === 'maxLineLength' && (!Number.isInteger(value) || value <= 0)) {
+        console.warn(`${YELLOW}Warning: Config "maxLineLength" must be a positive whole number. Using default.${RESET}`)
+        continue
+      }
       if (key === 'versionPattern' && (!value.includes('{{version}}') || !value.includes('YYYY-MM-DD'))) {
         console.warn(`${YELLOW}Warning: Config "versionPattern" must contain "{{version}}" and "YYYY-MM-DD". Using default.${RESET}`)
         continue
@@ -111,6 +115,11 @@ if (unknownFlag) {
 
 if (Array.isArray(argv.file)) {
   console.error(`${RED}Error: Option "--file" given more than once.${RESET}`)
+  process.exit(1)
+}
+
+if (argv.file === '') {
+  console.error(`${RED}Error: Option "--file" requires a value.${RESET}`)
   process.exit(1)
 }
 
@@ -306,7 +315,7 @@ ${assembledInitialRelease}
 
   try {
     fs.writeFileSync(destinationPath, boilerplate, 'utf8')
-    console.log(`\n${GREEN}✔ Success:${RESET} Spawned clean "${targetFile}"!`)
+    console.log(`${GREEN}✔${RESET} Created ${targetFile}.`)
     process.exit(0)
   } catch (error) {
     console.error(`${RED}Error: Failed to write file. ${error.message}${RESET}`)

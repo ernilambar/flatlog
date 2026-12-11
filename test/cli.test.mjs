@@ -1840,6 +1840,44 @@ describe('flatlog empty unreleased block', () => {
   })
 })
 
+describe('flatlog small fixes', () => {
+  let testDir
+
+  beforeEach(() => { testDir = tmpTestDir('small-fixes') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  for (const value of [-5, 0, 80.5]) {
+    it(`warns on maxLineLength ${value} and uses the default`, async () => {
+      fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ maxLineLength: value }))
+      fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+      const result = await runCli(['validate'], { cwd: testDir })
+      assert.strictEqual(result.code, 0)
+      assert.match(result.stderr, /Config "maxLineLength" must be a positive whole number\. Using default\./)
+      assert.doesNotMatch(result.stderr, /Line too long/)
+    })
+  }
+
+  for (const args of [['validate', '--file'], ['validate', '-f'], ['validate', '--file='], ['init', '--file'], ['validate', '--file', '--json']]) {
+    it(`${args.join(' ')} exits 1 with a missing-value error`, async () => {
+      fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+      const result = await runCli(args, { cwd: testDir })
+      assert.strictEqual(result.code, 1)
+      assert.match(result.stderr, /Option "--file" requires a value\./)
+    })
+  }
+
+  it('init prints the created file name', async () => {
+    const result = await runCli(['init'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    assert.strictEqual(result.stdout.replace(/\x1b\[[0-9;]*m/g, ''), '✔ Created CHANGELOG.md.\n')
+  })
+
+  it('init with --file prints the given file name', async () => {
+    const result = await runCli(['init', '--file', 'CHANGES.md'], { cwd: testDir })
+    assert.match(result.stdout, /Created CHANGES\.md\./)
+  })
+})
+
 describe('flatlog config and CLI crash guards', () => {
   let testDir
 

@@ -7,8 +7,11 @@
 - Changed: Bullet text must not start with an all-lowercase word (disable with `enforceCapitalization: false`)
 - Changed: `- Initial release` is accepted only in the oldest release
 - Changed: Bullets require exactly one space after the prefix
+- Changed: `init` prints `Created CHANGELOG.md.`
 - Fixed: `bullet` rejects text that contains a line break
 - Fixed: `bullet`, `release` and `next` refuse to modify a changelog that fails validation
+- Fixed: `maxLineLength` accepts only positive whole numbers
+- Fixed: `--file` without a value exits with an error instead of using `CHANGELOG.md`
 
 ## 2.1.0 - 2026-12-05
 - Changed: `validate` requires a title, rejects empty files, and fails `validate <version>` with no releases

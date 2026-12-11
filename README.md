@@ -75,7 +75,7 @@ All commands exit `0` on success and `1` on failure.
 | `validate` | any validation error is found |
 | `get-version` | the file fails validation, no released version exists, or no stable release exists with `--stable` |
 | `get-release-notes` | the file fails validation, the requested version (or any release) is not found |
-| any | no command is given, the command or an option is unknown, or a recognized option is not supported by the command |
+| any | no command is given, the command or an option is unknown, a recognized option is not supported by the command, or `--file` has no value |
 
 ## JSON output
 
