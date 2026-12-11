@@ -94,7 +94,7 @@ Before running `flatlog validate`:
 - [ ] Unreleased block (if any) is topmost
 - [ ] Version headers are newest-first, unique, with valid dates
 - [ ] Every bullet starts with `- ` + an allowed prefix + exactly one space (or is the initial-release line)
-- [ ] The first word after the prefix is not all lowercase (put lowercase names in backticks)
+- [ ] The first word after the prefix does not start with a lowercase letter, unless it has a capital (put lowercase names in backticks)
 - [ ] Every release has at least one bullet
 - [ ] `- Initial release` appears only in the oldest release
 - [ ] Bullets within each block are grouped `Added:` → `Changed:` → `Fixed:`

@@ -2027,3 +2027,35 @@ describe('flatlog unexpected arguments', () => {
     assert.match(result.stdout, /checked v1\.0\.0\)/)
   })
 })
+
+describe('flatlog block spacing', () => {
+  let testDir
+  const tight = '# Test Changelog\n## 1.0.0 - 2024-01-01\n- Initial release\n'
+
+  beforeEach(() => {
+    testDir = tmpTestDir('spacing')
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), tight)
+  })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  it('bullet leaves a blank line before the next release when the title has none after it', async () => {
+    const result = await runCli(['bullet', 'Fixed: Typo'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    const content = fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8')
+    assert.strictEqual(content, '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Fixed: Typo\n\n## 1.0.0 - 2024-01-01\n- Initial release\n')
+  })
+
+  it('next leaves a blank line before the next release when the title has none after it', async () => {
+    const result = await runCli(['next'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    const content = fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8')
+    assert.strictEqual(content, '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n\n## 1.0.0 - 2024-01-01\n- Initial release\n')
+  })
+
+  it('bullet adds no extra blank line when one already follows the title', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    await runCli(['bullet', 'Fixed: Typo'], { cwd: testDir })
+    const content = fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8')
+    assert.strictEqual(content, '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Fixed: Typo\n\n## 1.0.0 - 2024-01-01\n- Initial release\n')
+  })
+})

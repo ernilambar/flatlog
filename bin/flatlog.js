@@ -568,6 +568,8 @@ if (command === 'bullet') {
     const titleIdx = fileLines.findIndex(line => titleRegex.test(line.trim()))
     const injectionBlock = ['', livePlaceholderText, bulletLine]
     const targetInsertIdx = titleIdx !== -1 ? titleIdx + 1 : 0
+    // Keep a blank line between the new block and whatever follows the title.
+    if (fileLines[targetInsertIdx]?.trim()) injectionBlock.push('')
     fileLines.splice(targetInsertIdx, 0, ...injectionBlock)
   }
 
@@ -672,7 +674,10 @@ if (command === 'next') {
 
   const titleIdx = nextLines.findIndex(line => titleRegex.test(line.trim()))
   const insertAt = titleIdx !== -1 ? titleIdx + 1 : 0
-  nextLines.splice(insertAt, 0, '', livePlaceholderText)
+  const nextBlock = ['', livePlaceholderText]
+  // Keep a blank line between the new block and whatever follows the title.
+  if (nextLines[insertAt]?.trim()) nextBlock.push('')
+  nextLines.splice(insertAt, 0, ...nextBlock)
 
   if (isDryRun) {
     process.stdout.write(nextLines.join(nextEol))

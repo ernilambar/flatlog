@@ -16,6 +16,7 @@
 - Fixed: `maxLineLength` accepts only positive whole numbers
 - Fixed: `--file` without a value exits with an error instead of using `CHANGELOG.md`
 - Fixed: `--dry-run` prints a large changelog in full when piped
+- Fixed: `bullet` and `next` keep a blank line before the next release header
 - Fixed: `validate v1.0.0` prints `checked v1.0.0` instead of `checked vv1.0.0`
 
 ## 2.1.0 - 2026-12-05
