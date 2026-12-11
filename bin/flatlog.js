@@ -310,6 +310,144 @@ if (fs.existsSync(filePath) && !fs.statSync(filePath).isFile()) {
   process.exit(1)
 }
 
+// --- STRUCTURAL AUDIT SHARED BY VALIDATE AND WRITE COMMANDS ---
+function auditLines (lines) {
+  const report = { success: true, errors: [], warnings: [], metadata: { releasesChecked: 0, topmostVersion: null } }
+  let titleFound = false
+  let isFirstContentLine = true
+  let currentVersion = null
+  let currentVersionNormalized = null
+  let currentVersionDate = null
+  let hasPlaceholder = false
+  let latestStableVersion = null
+  let maxBulletRank = -1
+  const versionsFound = []
+
+  lines.forEach((rawLine, index) => {
+    const lineNum = index + 1
+    const line = rawLine.trim()
+    if (!line) return
+
+    if (isFirstContentLine) {
+      isFirstContentLine = false
+      if (titleRegex.test(line)) {
+        titleFound = true
+        return
+      }
+      report.errors.push({ line: lineNum, message: 'File must start with a valid title.' })
+    }
+
+    if (rawLine !== rawLine.trimStart()) {
+      if (line.startsWith(config.bulletSign)) {
+        report.errors.push({ line: lineNum, message: 'Indented bullets are not allowed. Use flat lists only.' })
+        return
+      }
+      if (compiledVersionRegex.test(line) || compiledPlaceholderRegex.test(line)) {
+        report.errors.push({ line: lineNum, message: 'Indented version headers are not allowed. Use flat headers only.' })
+        return
+      }
+    }
+
+    if (compiledPlaceholderRegex.test(line)) {
+      if (versionsFound.length > 0 || currentVersion) {
+        report.errors.push({ line: lineNum, message: 'Unreleased block must be at the top of the changelog.' })
+      }
+      currentVersion = 'placeholder'
+      currentVersionNormalized = null
+      hasPlaceholder = true
+      maxBulletRank = -1
+      return
+    }
+
+    if (compiledVersionRegex.test(line)) {
+      const versionMatch = line.match(compiledVersionRegex)
+      const extractedVersion = versionMatch[versionGroup]
+      const extractedDate = versionMatch[dateGroup]
+      const normalizedVersion = normalizeVersion(extractedVersion)
+      if (!report.metadata.topmostVersion) report.metadata.topmostVersion = extractedVersion
+      if (!latestStableVersion && normalizedVersion && semver.prerelease(normalizedVersion) === null) latestStableVersion = extractedVersion
+
+      if (!isValidDate(extractedDate)) {
+        report.errors.push({ line: lineNum, message: `Invalid date: ${extractedDate}` })
+      }
+
+      const isDuplicate = versionsFound.includes(normalizedVersion)
+      if (isDuplicate) {
+        report.errors.push({ line: lineNum, message: `Version ${extractedVersion} is listed more than once.` })
+      } else if (currentVersionNormalized && currentVersion !== 'placeholder') {
+        const isOlder = compareVersions(normalizedVersion, currentVersionNormalized) < 0
+        if (!isOlder) {
+          report.errors.push({ line: lineNum, message: `Version ${extractedVersion} is out of order (should come before ${currentVersion}).` })
+        }
+
+        if (currentVersionDate && isValidDate(extractedDate) && new Date(extractedDate) > new Date(currentVersionDate)) {
+          report.warnings.push({ line: lineNum, message: `Date ${extractedDate} is newer than ${currentVersionDate} but the version is older.` })
+        }
+      }
+
+      currentVersion = extractedVersion
+      currentVersionNormalized = normalizedVersion
+      currentVersionDate = extractedDate
+      if (!isDuplicate) versionsFound.push(normalizedVersion)
+      maxBulletRank = -1
+      return
+    }
+
+    if (line.startsWith(config.bulletSign)) {
+      if (!currentVersion) {
+        report.errors.push({ line: lineNum, message: 'Bullet found before any version header.' })
+        return
+      }
+
+      const isInitialRelease = line === assembledInitialRelease
+      const prefixMatch = validationRegex.exec(line)
+      const isValidPrefix = prefixMatch !== null
+
+      if (!isValidPrefix && !isInitialRelease) {
+        const emptyBody = config.allowedPrefixes.some(p => line === config.bulletSign + p)
+        report.errors.push({ line: lineNum, message: emptyBody ? 'Bullet text is empty.' : `Invalid prefix. Allowed: ${config.allowedPrefixes.join(', ')}` })
+      } else if (config.enforcePrefixOrder && !isInitialRelease) {
+        const rank = config.allowedPrefixes.indexOf(prefixMatch[1])
+        if (rank < maxBulletRank) {
+          report.errors.push({ line: lineNum, message: `Bullet "${prefixMatch[1]}" is out of order.` })
+        }
+        if (rank > maxBulletRank) maxBulletRank = rank
+      }
+
+      if (line.length > config.maxLineLength) {
+        report.warnings.push({ line: lineNum, message: `Line too long (${line.length} chars, max ${config.maxLineLength}).` })
+      }
+      return
+    }
+
+    if (titleFound && titleRegex.test(line)) {
+      report.errors.push({ line: lineNum, message: 'Duplicate title found.' })
+    } else if (headerPrefix && line.startsWith(headerPrefix)) {
+      report.errors.push({ line: lineNum, message: `Invalid version header. Expected "${config.versionPattern}".` })
+      if (!currentVersion) currentVersion = INVALID_HEADER
+      maxBulletRank = -1
+    } else {
+      report.errors.push({ line: lineNum, message: 'Unexpected content.' })
+    }
+  })
+
+  if (isFirstContentLine) {
+    report.errors.push({ line: 0, message: 'Title not found.' })
+  }
+
+  report.metadata.releasesChecked = versionsFound.length
+  return { report, hasPlaceholder, latestStableVersion, currentVersion }
+}
+
+// Refuse to modify a changelog that already fails validation.
+function refuseIfInvalid (lines) {
+  const { report } = auditLines(lines)
+  if (report.errors.length === 0) return
+  report.errors.forEach(e => console.error(`${RED}${targetFile}${e.line ? `:${e.line}` : ''}: error: ${e.message}${RESET}`))
+  console.error(`${RED}Error: "${targetFile}" is invalid. Fix the errors above first.${RESET}`)
+  process.exit(1)
+}
+
 // --- COMMAND: BULLET ---
 if (command === 'bullet') {
   if (!fs.existsSync(filePath)) {
@@ -320,6 +458,11 @@ if (command === 'bullet') {
   const bulletText = positionalArgs[0]
   if (!bulletText) {
     console.error(`${RED}Error: Bullet text required. Usage: flatlog bullet "Fixed: typo"${RESET}`)
+    process.exit(1)
+  }
+
+  if (/[\r\n]/.test(bulletText.trim())) {
+    console.error(`${RED}Error: Bullet text must be a single line.${RESET}`)
     process.exit(1)
   }
 
@@ -334,6 +477,7 @@ if (command === 'bullet') {
   const fileContent = fs.readFileSync(filePath, 'utf8')
   const eol = detectEol(fileContent)
   const fileLines = fileContent.split(/\r?\n/)
+  refuseIfInvalid(fileLines)
 
   const placeholderIdx = fileLines.findIndex(line => compiledPlaceholderRegex.test(line.trim()))
 
@@ -387,6 +531,7 @@ if (command === 'release') {
   const releaseContent = fs.readFileSync(filePath, 'utf8')
   const releaseEol = detectEol(releaseContent)
   const releaseLines = releaseContent.split(/\r?\n/)
+  refuseIfInvalid(releaseLines)
 
   const placeholderIdx = releaseLines.findIndex(line => compiledPlaceholderRegex.test(line.trim()))
   if (placeholderIdx === -1) {
@@ -452,6 +597,7 @@ if (command === 'next') {
   const nextContent = fs.readFileSync(filePath, 'utf8')
   const nextEol = detectEol(nextContent)
   const nextLines = nextContent.split(/\r?\n/)
+  refuseIfInvalid(nextLines)
 
   const existingPlaceholder = nextLines.findIndex(line => compiledPlaceholderRegex.test(line.trim()))
   if (existingPlaceholder !== -1) {
@@ -523,130 +669,7 @@ if (argv.fix && config.enforcePrefixOrder) {
   }
 }
 
-const report = { success: true, errors: [], warnings: [], metadata: { releasesChecked: 0, topmostVersion: null } }
-let titleFound = false
-let isFirstContentLine = true
-let currentVersion = null
-let currentVersionNormalized = null
-let currentVersionDate = null
-let hasPlaceholder = false
-let latestStableVersion = null
-let maxBulletRank = -1
-const versionsFound = []
-
-lines.forEach((rawLine, index) => {
-  const lineNum = index + 1
-  const line = rawLine.trim()
-  if (!line) return
-
-  if (isFirstContentLine) {
-    isFirstContentLine = false
-    if (titleRegex.test(line)) {
-      titleFound = true
-      return
-    }
-    report.errors.push({ line: lineNum, message: 'File must start with a valid title.' })
-  }
-
-  if (rawLine !== rawLine.trimStart()) {
-    if (line.startsWith(config.bulletSign)) {
-      report.errors.push({ line: lineNum, message: 'Indented bullets are not allowed. Use flat lists only.' })
-      return
-    }
-    if (compiledVersionRegex.test(line) || compiledPlaceholderRegex.test(line)) {
-      report.errors.push({ line: lineNum, message: 'Indented version headers are not allowed. Use flat headers only.' })
-      return
-    }
-  }
-
-  if (compiledPlaceholderRegex.test(line)) {
-    if (versionsFound.length > 0 || currentVersion) {
-      report.errors.push({ line: lineNum, message: 'Unreleased block must be at the top of the changelog.' })
-    }
-    currentVersion = 'placeholder'
-    currentVersionNormalized = null
-    hasPlaceholder = true
-    maxBulletRank = -1
-    return
-  }
-
-  if (compiledVersionRegex.test(line)) {
-    const versionMatch = line.match(compiledVersionRegex)
-    const extractedVersion = versionMatch[versionGroup]
-    const extractedDate = versionMatch[dateGroup]
-    const normalizedVersion = normalizeVersion(extractedVersion)
-    if (!report.metadata.topmostVersion) report.metadata.topmostVersion = extractedVersion
-    if (!latestStableVersion && normalizedVersion && semver.prerelease(normalizedVersion) === null) latestStableVersion = extractedVersion
-
-    if (!isValidDate(extractedDate)) {
-      report.errors.push({ line: lineNum, message: `Invalid date: ${extractedDate}` })
-    }
-
-    const isDuplicate = versionsFound.includes(normalizedVersion)
-    if (isDuplicate) {
-      report.errors.push({ line: lineNum, message: `Version ${extractedVersion} is listed more than once.` })
-    } else if (currentVersionNormalized && currentVersion !== 'placeholder') {
-      const isOlder = compareVersions(normalizedVersion, currentVersionNormalized) < 0
-      if (!isOlder) {
-        report.errors.push({ line: lineNum, message: `Version ${extractedVersion} is out of order (should come before ${currentVersion}).` })
-      }
-
-      if (currentVersionDate && isValidDate(extractedDate) && new Date(extractedDate) > new Date(currentVersionDate)) {
-        report.warnings.push({ line: lineNum, message: `Date ${extractedDate} is newer than ${currentVersionDate} but the version is older.` })
-      }
-    }
-
-    currentVersion = extractedVersion
-    currentVersionNormalized = normalizedVersion
-    currentVersionDate = extractedDate
-    if (!isDuplicate) versionsFound.push(normalizedVersion)
-    maxBulletRank = -1
-    return
-  }
-
-  if (line.startsWith(config.bulletSign)) {
-    if (!currentVersion) {
-      report.errors.push({ line: lineNum, message: 'Bullet found before any version header.' })
-      return
-    }
-
-    const isInitialRelease = line === assembledInitialRelease
-    const prefixMatch = validationRegex.exec(line)
-    const isValidPrefix = prefixMatch !== null
-
-    if (!isValidPrefix && !isInitialRelease) {
-      const emptyBody = config.allowedPrefixes.some(p => line === config.bulletSign + p)
-      report.errors.push({ line: lineNum, message: emptyBody ? 'Bullet text is empty.' : `Invalid prefix. Allowed: ${config.allowedPrefixes.join(', ')}` })
-    } else if (config.enforcePrefixOrder && !isInitialRelease) {
-      const rank = config.allowedPrefixes.indexOf(prefixMatch[1])
-      if (rank < maxBulletRank) {
-        report.errors.push({ line: lineNum, message: `Bullet "${prefixMatch[1]}" is out of order.` })
-      }
-      if (rank > maxBulletRank) maxBulletRank = rank
-    }
-
-    if (line.length > config.maxLineLength) {
-      report.warnings.push({ line: lineNum, message: `Line too long (${line.length} chars, max ${config.maxLineLength}).` })
-    }
-    return
-  }
-
-  if (titleFound && titleRegex.test(line)) {
-    report.errors.push({ line: lineNum, message: 'Duplicate title found.' })
-  } else if (headerPrefix && line.startsWith(headerPrefix)) {
-    report.errors.push({ line: lineNum, message: `Invalid version header. Expected "${config.versionPattern}".` })
-    if (!currentVersion) currentVersion = INVALID_HEADER
-    maxBulletRank = -1
-  } else {
-    report.errors.push({ line: lineNum, message: 'Unexpected content.' })
-  }
-})
-
-if (isFirstContentLine) {
-  report.errors.push({ line: 0, message: 'Title not found.' })
-}
-
-report.metadata.releasesChecked = versionsFound.length
+const { report, hasPlaceholder, latestStableVersion, currentVersion } = auditLines(lines)
 
 if (expectedVersion) {
   if (hasPlaceholder) {

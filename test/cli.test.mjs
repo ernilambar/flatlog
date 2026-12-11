@@ -1535,6 +1535,55 @@ describe('flatlog bullet text guards', () => {
   })
 })
 
+describe('flatlog write commands refuse invalid files', () => {
+  let testDir
+
+  beforeEach(() => { testDir = tmpTestDir('write-guard') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  it('bullet rejects text containing a line break', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CHANGELOG_WITH_PLACEHOLDER)
+    const result = await runCli(['bullet', 'Fixed:\n## 0.0.1 - 2020-01-01'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Bullet text must be a single line\./)
+    assert.strictEqual(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), CHANGELOG_WITH_PLACEHOLDER)
+  })
+
+  it('bullet refuses a file without a title', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), 'hello\n')
+    const result = await runCli(['bullet', 'Fixed: typo'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /File must start with a valid title\./)
+    assert.strictEqual(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), 'hello\n')
+  })
+
+  it('bullet refuses when the unreleased block sits below a release', async () => {
+    const misplaced = '# Test Changelog\n\n## 1.0.0 - 2024-01-01\n- Initial release\n\n## X.X.X - YYYY-MM-DD\n- Added: pending.\n'
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), misplaced)
+    const result = await runCli(['bullet', 'Fixed: typo'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Unreleased block must be at the top/)
+    assert.strictEqual(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), misplaced)
+  })
+
+  it('release refuses a file with validation errors', async () => {
+    const broken = '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Bogus: x\n\n## 1.0.0 - 2024-01-01\n- Initial release\n'
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), broken)
+    const result = await runCli(['release', '2.0.0'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Invalid prefix/)
+    assert.strictEqual(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), broken)
+  })
+
+  it('next refuses a file with validation errors', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), 'hello\n')
+    const result = await runCli(['next'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /is invalid/)
+    assert.strictEqual(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), 'hello\n')
+  })
+})
+
 describe('flatlog config and CLI crash guards', () => {
   let testDir
 
