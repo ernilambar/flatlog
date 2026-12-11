@@ -208,7 +208,8 @@ const semverPrereleaseId = '(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)'
 const semverBuildId = '[0-9a-zA-Z-]+'
 const versionPart = `v?(?:${semverNumericId})\\.(?:${semverNumericId})\\.(?:${semverNumericId})(?:-(?:${semverPrereleaseId})(?:\\.(?:${semverPrereleaseId}))*)?(?:\\+(?:${semverBuildId})(?:\\.(?:${semverBuildId}))*)?`
 
-const isValidVersion = (value) => semver.valid(value) !== null
+// semver.valid() trims input, so reject surrounding whitespace explicitly.
+const isValidVersion = (value) => value === value.trim() && semver.valid(value) !== null
 const invalidVersionMessage = (value) => `Invalid version "${value}". Expected format: X.Y.Z (optionally prefixed with "v" or suffixed with prerelease, e.g. v1.2.3-beta.1)`
 
 // Canonical identity used for duplicate detection and equality (drops "v" prefix and build metadata).

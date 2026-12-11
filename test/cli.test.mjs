@@ -1047,6 +1047,14 @@ describe('flatlog semver handling', () => {
     assert.match(result.stderr, /Invalid version "01\.0\.0"/)
   })
 
+  it('release rejects a version with surrounding whitespace', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CHANGELOG_WITH_PLACEHOLDER)
+    const result = await runCli(['release', ' 1.1.0'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Invalid version " 1\.1\.0"/)
+    assert.strictEqual(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), CHANGELOG_WITH_PLACEHOLDER)
+  })
+
   it('release accepts a hyphenated prerelease identifier', async () => {
     fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CHANGELOG_WITH_PLACEHOLDER)
     const result = await runCli(['release', '1.1.0-alpha-1'], { cwd: testDir })

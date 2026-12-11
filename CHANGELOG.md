@@ -18,6 +18,7 @@
 - Fixed: `--dry-run` prints a large changelog in full when piped
 - Fixed: `bullet` and `next` keep a blank line before the next release header
 - Fixed: `validate v1.0.0` prints `checked v1.0.0` instead of `checked vv1.0.0`
+- Fixed: `release` rejects a version with surrounding whitespace instead of writing an invalid header
 
 ## 2.1.0 - 2026-12-05
 - Changed: `validate` requires a title, rejects empty files, and fails `validate <version>` with no releases
