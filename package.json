@@ -19,7 +19,7 @@
   "license": "MIT",
   "author": "Nilambar Sharma",
   "bin": {
-    "flatlog": "./bin/flatlog.js"
+    "flatlog": "bin/flatlog.js"
   },
   "files": [
     ".flatlogrc.json",
