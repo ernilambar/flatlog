@@ -683,6 +683,8 @@ if (argv.fix && config.enforcePrefixOrder) {
   }
 }
 
+if (command !== 'validate') refuseIfInvalid(lines)
+
 const { report, hasPlaceholder, latestStableVersion, currentVersion } = auditLines(lines)
 
 if (expectedVersion) {

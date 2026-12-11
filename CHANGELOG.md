@@ -2,6 +2,7 @@
 
 ## X.X.X - YYYY-MM-DD
 - Changed: `validate` reports a release with no bullets as an error
+- Changed: `get-version` and `get-release-notes` refuse a changelog that fails validation
 - Fixed: `bullet` rejects text that contains a line break
 - Fixed: `bullet`, `release` and `next` refuse to modify a changelog that fails validation
 

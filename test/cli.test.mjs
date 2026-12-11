@@ -1636,6 +1636,52 @@ describe('flatlog empty releases', () => {
   })
 })
 
+describe('flatlog read commands refuse invalid files', () => {
+  let testDir
+  const BOGUS = '# Test Changelog\n\n## 1.1.0 - 2024-02-01\n- Bogus: x\n\n## 1.0.0 - 2024-01-01\n- Initial release\n'
+
+  beforeEach(() => { testDir = tmpTestDir('read-guard') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  it('get-version refuses a file with validation errors', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), BOGUS)
+    const result = await runCli(['get-version'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.strictEqual(result.stdout, '')
+    assert.match(result.stderr, /CHANGELOG\.md:4: error: Invalid prefix/)
+    assert.match(result.stderr, /is invalid/)
+  })
+
+  it('get-release-notes refuses a file with validation errors', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), BOGUS)
+    const result = await runCli(['get-release-notes', '1.1.0'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.strictEqual(result.stdout, '')
+    assert.match(result.stderr, /Invalid prefix/)
+  })
+
+  it('get-release-notes refuses even when the broken line is in another release', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), BOGUS)
+    const result = await runCli(['get-release-notes', '1.0.0'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.strictEqual(result.stdout, '')
+  })
+
+  it('warnings do not block get-version', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), `# Test Changelog\n\n## 1.0.0 - 2024-01-01\n- Fixed: ${'x'.repeat(130)}\n`)
+    const result = await runCli(['get-version'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    assert.strictEqual(result.stdout.trim(), '1.0.0')
+  })
+
+  it('an unreleased block does not block get-release-notes', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CHANGELOG_WITH_PLACEHOLDER)
+    const result = await runCli(['get-release-notes'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    assert.strictEqual(result.stdout.trim(), '- Initial release')
+  })
+})
+
 describe('flatlog config and CLI crash guards', () => {
   let testDir
 

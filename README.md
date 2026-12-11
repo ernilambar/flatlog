@@ -69,12 +69,12 @@ All commands exit `0` on success and `1` on failure.
 | Command | Exits `1` when |
 | --- | --- |
 | `init` | the target file already exists, or it cannot be written |
-| `bullet` | the file is missing, no bullet text is given, or the prefix is not in `allowedPrefixes` |
-| `release` | the file is missing, `<version>` is invalid, already listed, or older than the current release, or no placeholder exists |
-| `next` | the file is missing, or an unreleased block already exists |
+| `bullet` | the file is missing or fails validation, no bullet text is given, the text spans more than one line, or the prefix is not in `allowedPrefixes` |
+| `release` | the file is missing or fails validation, `<version>` is invalid, already listed, or older than the current release, or no placeholder exists |
+| `next` | the file is missing or fails validation, or an unreleased block already exists |
 | `validate` | any validation error is found |
-| `get-version` | no released version exists, or no stable release exists with `--stable` |
-| `get-release-notes` | the requested version (or any release) is not found |
+| `get-version` | the file fails validation, no released version exists, or no stable release exists with `--stable` |
+| `get-release-notes` | the file fails validation, the requested version (or any release) is not found |
 | any | no command is given, the command or an option is unknown, or a recognized option is not supported by the command |
 
 ## JSON output
