@@ -230,7 +230,14 @@ const INVALID_HEADER = 'invalid-header'
 const titleRegex = new RegExp(config.titlePattern)
 const prefixEscaped = config.allowedPrefixes.map(escapeRegex).join('|')
 const bulletEscaped = escapeRegex(config.bulletSign)
-const validationRegex = new RegExp(`^${bulletEscaped}(${prefixEscaped})\\s.*$`)
+const validationRegex = new RegExp(`^${bulletEscaped}(${prefixEscaped}) (?=\\S).*$`)
+
+// Explain why a bullet line failed validationRegex.
+const bulletErrorMessage = (line) => {
+  if (config.allowedPrefixes.some(p => line === config.bulletSign + p)) return 'Bullet text is empty.'
+  if (config.allowedPrefixes.some(p => line.startsWith(config.bulletSign + p) && /\s/.test(line[config.bulletSign.length + p.length]))) return 'Use exactly one space after the prefix.'
+  return `Invalid prefix. Allowed: ${config.allowedPrefixes.join(', ')}`
+}
 const capitalizationMessage = 'Bullet text must not start with a lowercase word.'
 
 // A bullet fails only when the first word after the prefix has lowercase letters and no uppercase ones.
@@ -432,8 +439,7 @@ function auditLines (lines) {
       const isValidPrefix = prefixMatch !== null
 
       if (!isValidPrefix && !isInitialRelease) {
-        const emptyBody = config.allowedPrefixes.some(p => line === config.bulletSign + p)
-        report.errors.push({ line: lineNum, message: emptyBody ? 'Bullet text is empty.' : `Invalid prefix. Allowed: ${config.allowedPrefixes.join(', ')}` })
+        report.errors.push({ line: lineNum, message: bulletErrorMessage(line) })
       } else if (config.enforcePrefixOrder && !isInitialRelease) {
         const rank = config.allowedPrefixes.indexOf(prefixMatch[1])
         if (rank < maxBulletRank) {
@@ -503,8 +509,7 @@ if (command === 'bullet') {
   const bulletLine = `${config.bulletSign}${bulletText.trim()}`
   const bulletMatch = validationRegex.exec(bulletLine)
   if (!bulletMatch) {
-    const emptyBody = config.allowedPrefixes.some(p => bulletLine === config.bulletSign + p)
-    console.error(`${RED}Error: ${emptyBody ? 'Bullet text is empty.' : `Invalid prefix. Allowed: ${config.allowedPrefixes.join(', ')}`}${RESET}`)
+    console.error(`${RED}Error: ${bulletErrorMessage(bulletLine)}${RESET}`)
     process.exit(1)
   }
 

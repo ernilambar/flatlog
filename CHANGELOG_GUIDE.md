@@ -14,7 +14,7 @@ If a `.flatlogrc.json` exists in the repo root, its values override the defaults
 | Version header format | `## X.Y.Z - YYYY-MM-DD` (strict SemVer 2.0.0; optional `v` prefix, prerelease, build metadata) |
 | Version order | newest first by SemVer precedence, no duplicates |
 | Unreleased block (if any) | must be the topmost block, using literal placeholder `## X.X.X - YYYY-MM-DD` |
-| Bullet prefix | line starts with `- ` followed by one of `Added:`, `Changed:`, `Fixed:` |
+| Bullet prefix | line starts with `- ` followed by one of `Added:`, `Changed:`, `Fixed:`, then exactly one space |
 | Bullet text | first word after the prefix must not be all lowercase: `Crash`, `iOS` and `` `npm` `` pass, `crash` and `npm` fail (disable with `enforceCapitalization: false`) |
 | Bullet order | within a block, group bullets in `allowedPrefixes` order: `Added:` → `Changed:` → `Fixed:` (disable with `enforcePrefixOrder: false`) |
 | First release exception | its sole bullet may instead read exactly `- Initial release` |
@@ -69,6 +69,7 @@ With an active unreleased block (topmost, literal placeholder text — not a rea
 | `Release X has no entries.` | Every release needs at least one bullet. Add entries or remove the empty header. |
 | `Version X is out of order (should come before Y).` | Sort version headers newest to oldest. |
 | `Bullet found before any version header.` | Bullets must sit under a version header (or the unreleased placeholder), never above it. |
+| `Use exactly one space after the prefix.` | Replace the tab or extra spaces after the prefix with a single space. |
 | `Invalid prefix. Allowed: ...` | Start the bullet with one of the allowed prefixes, or use the exact initial-release text for the first release. |
 | `"Initial release" is allowed only in the oldest release.` | Use the initial-release line only in the bottom release. Give newer releases normal prefixed bullets. |
 | `Bullet text must not start with a lowercase word.` | Capitalize the first word after the prefix, or wrap a lowercase name in backticks (`` `npm` ``). |

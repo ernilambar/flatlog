@@ -5,6 +5,7 @@
 - Changed: `get-version` and `get-release-notes` refuse a changelog that fails validation
 - Changed: Bullet text must not start with an all-lowercase word (disable with `enforceCapitalization: false`)
 - Changed: `- Initial release` is accepted only in the oldest release
+- Changed: Bullets require exactly one space after the prefix
 - Fixed: `bullet` rejects text that contains a line break
 - Fixed: `bullet`, `release` and `next` refuse to modify a changelog that fails validation
 

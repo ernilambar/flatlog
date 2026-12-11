@@ -1770,6 +1770,39 @@ describe('flatlog initial release placement', () => {
   })
 })
 
+describe('flatlog prefix spacing', () => {
+  let testDir
+  const withBullet = (bullet) => `# Test Changelog\n\n## 1.0.0 - 2024-01-01\n${bullet}\n`
+
+  beforeEach(() => { testDir = tmpTestDir('prefix-spacing') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  for (const [name, bullet] of [['a tab', '- Fixed:\tCrash'], ['two spaces', '- Fixed:  Crash'], ['a space and a tab', '- Fixed: \tCrash']]) {
+    it(`validate rejects ${name} after the prefix`, async () => {
+      fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), withBullet(bullet))
+      const result = await runCli(['validate', '--json'], { cwd: testDir })
+      assert.strictEqual(result.code, 1)
+      const parsed = JSON.parse(result.stdout)
+      assert.deepStrictEqual(parsed.errors, [{ line: 4, message: 'Use exactly one space after the prefix.' }])
+    })
+  }
+
+  it('validate still reports a missing space as an invalid prefix', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), withBullet('- Fixed:Crash'))
+    const result = await runCli(['validate', '--json'], { cwd: testDir })
+    const parsed = JSON.parse(result.stdout)
+    assert(parsed.errors.some(e => /Invalid prefix/.test(e.message)))
+  })
+
+  it('bullet rejects a tab after the prefix and leaves the file unchanged', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CHANGELOG_WITH_PLACEHOLDER)
+    const result = await runCli(['bullet', 'Fixed:\tCrash'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Use exactly one space after the prefix\./)
+    assert.strictEqual(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), CHANGELOG_WITH_PLACEHOLDER)
+  })
+})
+
 describe('flatlog config and CLI crash guards', () => {
   let testDir
 
