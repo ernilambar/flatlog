@@ -6,5 +6,6 @@
   "initialReleaseText": "Initial release",
   "maxLineLength": 120,
   "enforcePrefixOrder": true,
-  "enforceCapitalization": true
+  "enforceCapitalization": true,
+  "versionScheme": "semver"
 }

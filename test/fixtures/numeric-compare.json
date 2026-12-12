@@ -1,0 +1,15 @@
+{
+  "comment": "Expected sign of compare(a, b) under versionScheme numeric. Generated with php -r 'version_compare(a, b)', except the last row, which is hand-written: PHP saturates at PHP_INT_MAX and returns 0.",
+  "pairs": [
+    ["1.0", "1.0.0", -1],
+    ["1.0", "1.0.0.0", -1],
+    ["2.0.5.3", "2.0.5.4", -1],
+    ["2.0.5", "2.0.5.0", -1],
+    ["29.0", "3.0", 1],
+    ["1.10", "1.9", 1],
+    ["0.9", "0.10", -1],
+    ["1.2.3", "1.2.3", 0],
+    ["9007199254740993.0", "9007199254740992.0", 1],
+    ["99999999999999999999999.0", "99999999999999999999998.0", 1]
+  ]
+}

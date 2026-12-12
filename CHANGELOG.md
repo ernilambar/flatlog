@@ -2,6 +2,7 @@
 
 ## X.X.X - YYYY-MM-DD
 - Added: `sectionEndPattern` config key to manage a changelog section inside a file like WordPress `readme.txt`
+- Added: `versionScheme` config key; `numeric` accepts dotted versions like `29.0` and `2.0.5.3`
 - Fixed: Write commands keep mixed line endings instead of converting every line to CRLF
 - Fixed: A file that is not valid UTF-8 is rejected instead of being corrupted on write
 - Fixed: `validate --fix` leaves a file that does not start with the title untouched

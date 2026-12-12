@@ -2511,3 +2511,228 @@ describe('flatlog sectionEndPattern', () => {
     })
   })
 })
+
+describe('flatlog versionScheme numeric', () => {
+  let testDir
+  const NUMERIC_PAIRS = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'numeric-compare.json'), 'utf8')).pairs
+  const writeConfig = (raw) => fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify(raw))
+  const writeLog = (text) => fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), text)
+  const run = (args) => runCli(args, { cwd: testDir })
+  // Releases are listed newest first; the oldest gets the initial-release bullet.
+  const log = (versions, { placeholder = false } = {}) => '# Changelog\n\n' +
+    (placeholder ? '## X.X.X - YYYY-MM-DD\n- Added: Next\n\n' : '') +
+    versions.map((v, i) => `## ${v} - 2024-01-01\n${i === versions.length - 1 ? '- Initial release' : `- Added: Notes for ${v}`}\n`).join('\n')
+
+  beforeEach(() => {
+    testDir = tmpTestDir('numeric')
+    writeConfig({ versionScheme: 'numeric' })
+  })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  describe('compare', () => {
+    // release <a> with topmost <b> exposes the sign of compare(a, b).
+    const releaseOver = async (a, b) => {
+      writeLog(log([b], { placeholder: true }))
+      return run(['release', a])
+    }
+    const assertSign = (result, sign, label) => {
+      if (sign === 0) assert.match(result.stderr, /already exists/, label)
+      else if (sign < 0) assert.match(result.stderr, /is older than the current release/, label)
+      else assert.strictEqual(result.code, 0, `${label}: ${result.stderr}`)
+      if (sign !== 1) assert.strictEqual(result.code, 1, label)
+    }
+    for (const [a, b, expected] of NUMERIC_PAIRS) {
+      it(`${a} vs ${b} is ${expected}, and reversed is ${-expected}`, async () => {
+        assertSign(await releaseOver(a, b), expected, `${a} over ${b}`)
+        assertSign(await releaseOver(b, a), -expected, `${b} over ${a}`)
+      })
+    }
+  })
+
+  describe('rejection', () => {
+    const REJECTED = ['20260901', '5', '1.07', '01.2', '2026.09.01', '1.0-beta1', '1.0.0-beta.1', 'v1.0', '1.0+1', '1.0_1', '1..0', '1.0.', '.1.0', ' 1.0']
+    for (const version of REJECTED) {
+      it(`refuses ${JSON.stringify(version)} as an argument and in a header`, async () => {
+        writeLog(log(['1.0'], { placeholder: true }))
+        const release = await run(['release', version])
+        assert.strictEqual(release.code, 1)
+        assert.match(release.stderr, /Invalid version .*two or more dot-separated numbers/)
+
+        writeLog(log(['1.0']))
+        for (const args of [['validate', version], ['get-release-notes', version]]) {
+          const result = await run(args)
+          assert.strictEqual(result.code, 1, args.join(' '))
+          assert.match(result.stderr, /Invalid version /, args.join(' '))
+        }
+
+        if (version.trim() !== version) return
+        writeLog(log([version, '1.0']))
+        const validate = await run(['validate'])
+        assert.strictEqual(validate.code, 1)
+        assert.match(validate.stderr, /Invalid version header/)
+      })
+    }
+
+    it('accepts 2026.9.1, 0.1 and 0.0', async () => {
+      writeLog(log(['2026.9.1', '0.1', '0.0']))
+      const result = await run(['validate'])
+      assert.strictEqual(result.code, 0, result.stderr)
+    })
+  })
+
+  describe('commands', () => {
+    it('validate passes 29.0, 2.0.5.3 and 1.7.2 in order', async () => {
+      writeLog(log(['29.0', '2.0.5.3', '1.7.2']))
+      const result = await run(['validate'])
+      assert.strictEqual(result.code, 0, result.stderr)
+      assert.match(result.stdout, /Valid \(3 releases\)/)
+    })
+
+    it('validate reports a duplicate 2.0.5.3, but not 1.0.0 above 1.0', async () => {
+      writeLog(log(['2.0.5.3', '2.0.5.3']))
+      const dup = await run(['validate'])
+      assert.strictEqual(dup.code, 1)
+      assert.match(dup.stderr, /Version 2\.0\.5\.3 is listed more than once/)
+
+      writeLog(log(['1.0.0', '1.0']))
+      const distinct = await run(['validate'])
+      assert.strictEqual(distinct.code, 0, distinct.stderr)
+    })
+
+    for (const [top, below] of [['1.9', '1.10'], ['1.0', '1.0.0']]) {
+      it(`validate reports ${below} below ${top} as out of order`, async () => {
+        writeLog(log([top, below]))
+        const result = await run(['validate'])
+        assert.strictEqual(result.code, 1)
+        assert.match(result.stderr, new RegExp(`Version ${below.replaceAll('.', '\\.')} is out of order`))
+      })
+    }
+
+    for (const [expected, topmost] of [['2.0.5.4', '2.0.5.3'], ['1.0', '1.0.0']]) {
+      it(`validate ${expected} reports a mismatch against topmost ${topmost}`, async () => {
+        writeLog(log([topmost]))
+        const result = await run(['validate', expected])
+        assert.strictEqual(result.code, 1)
+        assert.match(result.stderr, /Version mismatch/)
+      })
+    }
+
+    it('release refuses a duplicate', async () => {
+      writeLog(log(['2.0.5.3'], { placeholder: true }))
+      const result = await run(['release', '2.0.5.3'])
+      assert.strictEqual(result.code, 1)
+      assert.match(result.stderr, /already exists/)
+    })
+
+    it('release writes a numeric header', async () => {
+      writeLog(log(['2.0.5.3'], { placeholder: true }))
+      const result = await run(['release', '2.0.5.4'])
+      assert.strictEqual(result.code, 0, result.stderr)
+      assert.match(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), /^## 2\.0\.5\.4 - \d{4}-\d{2}-\d{2}$/m)
+      const validate = await run(['validate', '2.0.5.4'])
+      assert.strictEqual(validate.code, 0, validate.stderr)
+    })
+
+    it('get-release-notes 2.0.5.3 returns its own block', async () => {
+      writeLog(log(['2.0.5.4', '2.0.5.3', '1.0']))
+      const result = await run(['get-release-notes', '2.0.5.3'])
+      assert.strictEqual(result.code, 0, result.stderr)
+      assert.strictEqual(result.stdout, '- Added: Notes for 2.0.5.3\n')
+    })
+
+    it('--stable returns the topmost release', async () => {
+      writeLog(log(['2.0.5.4', '1.0']))
+      const version = await run(['get-version', '--stable'])
+      assert.strictEqual(version.stdout, '2.0.5.4\n')
+      const notes = await run(['get-release-notes', '--stable'])
+      assert.strictEqual(notes.stdout, '- Added: Notes for 2.0.5.4\n')
+    })
+
+    it('works with sectionEndPattern', async () => {
+      writeConfig({
+        versionScheme: 'numeric',
+        titlePattern: '^== Changelog ==$',
+        versionPattern: '= {{version}} - YYYY-MM-DD =',
+        bulletSign: '* ',
+        sectionEndPattern: '^== .+ =='
+      })
+      fs.writeFileSync(path.join(testDir, 'readme.txt'), '=== Plugin ===\n\n== Changelog ==\n\n= X.X.X - YYYY-MM-DD =\n* Added: New\n\n= 2.0.5.3 - 2026-12-01 =\n* Fixed: Typo\n\n= 1.0 - 2026-01-01 =\n* Initial release\n\n== Upgrade Notice ==\nText.\n')
+      const release = await run(['release', '2.0.5.4', '--file', 'readme.txt'])
+      assert.strictEqual(release.code, 0, release.stderr)
+      const version = await run(['get-version', '--file', 'readme.txt'])
+      assert.strictEqual(version.stdout, '2.0.5.4\n')
+    })
+  })
+
+  describe('config', () => {
+    it('defaults to semver when versionScheme is absent', async () => {
+      fs.rmSync(path.join(testDir, '.flatlogrc.json'))
+      writeLog(log(['2.0.5.3']))
+      const result = await run(['validate'])
+      assert.strictEqual(result.code, 1)
+      assert.match(result.stderr, /Invalid version header/)
+    })
+
+    for (const value of ['numbers', 'Numeric', '', 1]) {
+      it(`versionScheme ${JSON.stringify(value)} exits 1 for every command`, async () => {
+        writeConfig({ versionScheme: value })
+        writeLog(log(['1.0.0'], { placeholder: true }))
+        for (const args of [['validate'], ['bullet', 'Fixed: Crash'], ['release', '1.1.0'], ['next'], ['get-version'], ['get-release-notes'], ['init']]) {
+          const result = await run(args)
+          assert.strictEqual(result.code, 1, args.join(' '))
+          assert.match(result.stderr, /Config "versionScheme" must be "semver" or "numeric"\./, args.join(' '))
+        }
+        for (const flag of ['--help', '--version']) {
+          const result = await run([flag])
+          assert.strictEqual(result.code, 0, flag)
+        }
+      })
+    }
+  })
+})
+
+describe('flatlog semver identity without normalizeVersion', () => {
+  let testDir
+  const writeLog = (text) => fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), text)
+  const run = (args) => runCli(args, { cwd: testDir })
+
+  beforeEach(() => { testDir = tmpTestDir('semver-identity') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  for (const alias of ['v1.0.0', '1.0.0+build.1']) {
+    it(`${alias} is the same release as 1.0.0`, async () => {
+      writeLog(CHANGELOG_WITH_PLACEHOLDER)
+      const release = await run(['release', alias])
+      assert.strictEqual(release.code, 1)
+      assert.match(release.stderr, /already exists/)
+
+      writeLog(VALID_CHANGELOG)
+      const validate = await run(['validate', alias])
+      assert.strictEqual(validate.code, 0, validate.stderr)
+      const notes = await run(['get-release-notes', alias])
+      assert.strictEqual(notes.code, 0, notes.stderr)
+      assert.strictEqual(notes.stdout, '- Initial release\n')
+    })
+  }
+
+  it('an oversized header crashes nothing, is skipped by --stable, and does not break ordering', async () => {
+    writeLog('# Changelog\n\n## 99999999999999999999.0.0 - 2026-01-02\n- Added: Big\n\n## 1.0.0 - 2026-01-01\n- Initial release\n')
+    const validate = await run(['validate'])
+    assert.strictEqual(validate.code, 0, validate.stderr)
+    const version = await run(['get-version'])
+    assert.strictEqual(version.stdout, '99999999999999999999.0.0\n')
+    const stable = await run(['get-version', '--stable'])
+    assert.strictEqual(stable.stdout, '1.0.0\n')
+    const notes = await run(['get-release-notes'])
+    assert.strictEqual(notes.stdout, '- Added: Big\n')
+    for (const result of [validate, version, stable, notes]) assert.doesNotMatch(result.stderr, /TypeError|Invalid major version/)
+  })
+
+  it('a header after an invalid header line is not out of order', async () => {
+    writeLog('# Changelog\n\n## bad - 2026-01-02\n- Added: X\n\n## 1.0.0 - 2026-01-01\n- Initial release\n')
+    const result = await run(['validate'])
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Invalid version header/)
+    assert.doesNotMatch(result.stderr, /out of order/)
+  })
+})

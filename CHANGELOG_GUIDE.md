@@ -13,8 +13,8 @@ If a `.flatlogrc.json` exists in the repo root, its values override the defaults
 | Rule | Default |
 |---|---|
 | Title line (must appear exactly once, at the top) | matches `^# .*Changelog$`, e.g. `# Changelog` |
-| Version header format | `## X.Y.Z - YYYY-MM-DD` (strict SemVer 2.0.0; optional `v` prefix, prerelease, build metadata) |
-| Version order | newest first by SemVer precedence, no duplicates |
+| Version header format | `## X.Y.Z - YYYY-MM-DD` (strict SemVer 2.0.0; optional `v` prefix, prerelease, build metadata). With `versionScheme: "numeric"`: two or more dot-separated numbers without leading zeros, e.g. `2.0.5.3` |
+| Version order | newest first by SemVer precedence (numeric: segment by segment, `1.0.0` newer than `1.0`), no duplicates |
 | Unreleased block (if any) | must be the topmost block, using literal placeholder `## X.X.X - YYYY-MM-DD` |
 | Bullet prefix | line starts with `- ` followed by one of `Added:`, `Changed:`, `Fixed:`, then exactly one space |
 | Bullet text | first word after the prefix must not start with a lowercase letter unless it has a capital: `Crash`, `iOS`, `3rd-party` and `` `npm` `` pass, `crash`, `npm` and `v2` fail (disable with `enforceCapitalization: false`) |
@@ -64,7 +64,7 @@ With an active unreleased block (topmost, literal placeholder text — not a rea
 | `File must start with a valid title.` | First non-blank line must match the title pattern. |
 | `Not valid UTF-8.` | Re-save the file as UTF-8 (e.g. convert from Latin-1). |
 | `Title not found.` | The file is empty, or (with `sectionEndPattern`) no line matches `titlePattern`. Add the title. |
-| `Invalid version header. Expected "..."` | A line starts like a version header but does not match `versionPattern`. Fix the version (strict SemVer) and the `YYYY-MM-DD` date. |
+| `Invalid version header. Expected "..."` | A line starts like a version header but does not match `versionPattern`. Fix the version (strict SemVer, or numeric with `versionScheme: "numeric"`) and the `YYYY-MM-DD` date. |
 | `Bullet text is empty.` | A bullet has a prefix but no text after it, e.g. `- Fixed:`. Add the text or remove the line. |
 | `Duplicate title found.` | Only one title line allowed. |
 | `Unreleased block must be at the top of the changelog.` | Move the `## X.X.X - YYYY-MM-DD` block above all versioned headers. |
