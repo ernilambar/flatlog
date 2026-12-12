@@ -1,5 +1,9 @@
 # flatlog Changelog
 
+## X.X.X - YYYY-MM-DD
+- Fixed: Write commands keep mixed line endings instead of converting every line to CRLF
+- Fixed: A file that is not valid UTF-8 is rejected instead of being corrupted on write
+
 ## 3.0.0 - 2026-12-11
 - Added: `validate` warns about an empty unreleased block
 - Changed: `validate` reports a release with no bullets as an error

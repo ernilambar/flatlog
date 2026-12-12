@@ -72,6 +72,8 @@ All commands exit `0` on success and `1` on failure.
 | `get-release-notes` | the file fails validation, the requested version (or any release) is not found |
 | any | no command is given, the command or an option is unknown, a recognized option is not supported by the command, an unexpected argument is given, or `--file` has no value |
 
+A changelog must be valid UTF-8. A file that is not fails `validate` with `Not valid UTF-8.`, and no other command reads or writes it. Write commands keep each existing line's ending (LF or CRLF) and give new lines CRLF if the file has any CRLF line, LF otherwise.
+
 Warnings (line too long, a date newer than a later version's, an empty unreleased block) are printed by `validate` but never change the exit code, and never block other commands.
 
 ## JSON output

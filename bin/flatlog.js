@@ -14,6 +14,7 @@
 
 const fs = require('fs')
 const path = require('path')
+const { isUtf8 } = require('buffer')
 const minimist = require('minimist')
 const semver = require('semver')
 
@@ -200,6 +201,7 @@ const isValidDate = (str) => {
   return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d
 }
 const detectEol = (text) => text.includes('\r\n') ? '\r\n' : '\n'
+const joinLines = (lines, eols) => lines.map((line, i) => line + (eols[i] ?? '')).join('')
 
 // Strict SemVer 2.0.0 token (optional leading "v") used to match version headers.
 // Every inner group is non-capturing so header capture-group indices stay stable.
@@ -353,9 +355,33 @@ if (fs.existsSync(filePath) && !fs.statSync(filePath).isFile()) {
   process.exit(1)
 }
 
+// Set by readTarget(); auditLines() reports it so no command writes a file it cannot read losslessly.
+let invalidUtf8 = false
+
+// Returns lines without terminators, plus each terminator as read (eols[k] follows lines[k]).
+function readTarget () {
+  const buffer = fs.readFileSync(filePath)
+  invalidUtf8 = !isUtf8(buffer)
+  const content = buffer.toString('utf8')
+  const parts = content.split(/(\r?\n)/)
+  return {
+    lines: parts.filter((_, i) => i % 2 === 0),
+    eols: parts.filter((_, i) => i % 2 === 1),
+    eol: detectEol(content)
+  }
+}
+
+// Insert lines at idx and give each the file's line ending.
+function insertLines (lines, eols, idx, added, eol) {
+  lines.splice(idx, 0, ...added)
+  // Math.min covers appending after a last line with no trailing newline.
+  eols.splice(Math.min(idx, eols.length), 0, ...added.map(() => eol))
+}
+
 // --- STRUCTURAL AUDIT SHARED BY VALIDATE AND WRITE COMMANDS ---
 function auditLines (lines) {
   const report = { success: true, errors: [], warnings: [], metadata: { releasesChecked: 0, topmostVersion: null } }
+  if (invalidUtf8) report.errors.push({ line: 0, message: 'Not valid UTF-8.' })
   let titleFound = false
   let isFirstContentLine = true
   let currentVersion = null
@@ -545,9 +571,7 @@ if (command === 'bullet') {
     process.exit(1)
   }
 
-  const fileContent = fs.readFileSync(filePath, 'utf8')
-  const eol = detectEol(fileContent)
-  const fileLines = fileContent.split(/\r?\n/)
+  const { lines: fileLines, eols, eol } = readTarget()
   refuseIfInvalid(fileLines)
 
   const placeholderIdx = fileLines.findIndex(line => compiledPlaceholderRegex.test(line.trim()))
@@ -564,20 +588,20 @@ if (command === 'bullet') {
         if (lineMatch && config.allowedPrefixes.indexOf(lineMatch[1]) <= newRank) insertIdx = i + 1
       }
     }
-    fileLines.splice(insertIdx, 0, bulletLine)
+    insertLines(fileLines, eols, insertIdx, [bulletLine], eol)
   } else {
     const titleIdx = fileLines.findIndex(line => titleRegex.test(line.trim()))
     const injectionBlock = ['', livePlaceholderText, bulletLine]
     const targetInsertIdx = titleIdx !== -1 ? titleIdx + 1 : 0
     // Keep a blank line between the new block and whatever follows the title.
     if (fileLines[targetInsertIdx]?.trim()) injectionBlock.push('')
-    fileLines.splice(targetInsertIdx, 0, ...injectionBlock)
+    insertLines(fileLines, eols, targetInsertIdx, injectionBlock, eol)
   }
 
   if (isDryRun) {
-    process.stdout.write(fileLines.join(eol))
+    process.stdout.write(joinLines(fileLines, eols))
   } else {
-    fs.writeFileSync(filePath, fileLines.join(eol), 'utf8')
+    fs.writeFileSync(filePath, joinLines(fileLines, eols), 'utf8')
     console.log(`${GREEN}✔${RESET} Bullet added.`)
   }
   process.exit(0)
@@ -601,9 +625,7 @@ if (command === 'release') {
     process.exit(1)
   }
 
-  const releaseContent = fs.readFileSync(filePath, 'utf8')
-  const releaseEol = detectEol(releaseContent)
-  const releaseLines = releaseContent.split(/\r?\n/)
+  const { lines: releaseLines, eols: releaseEols } = readTarget()
   refuseIfInvalid(releaseLines)
 
   const placeholderIdx = releaseLines.findIndex(line => compiledPlaceholderRegex.test(line.trim()))
@@ -647,9 +669,9 @@ if (command === 'release') {
   const newHeader = config.versionPattern.replace('{{version}}', releaseVersion).replace('YYYY-MM-DD', today)
   releaseLines[placeholderIdx] = newHeader
   if (isDryRun) {
-    process.stdout.write(releaseLines.join(releaseEol))
+    process.stdout.write(joinLines(releaseLines, releaseEols))
   } else {
-    fs.writeFileSync(filePath, releaseLines.join(releaseEol), 'utf8')
+    fs.writeFileSync(filePath, joinLines(releaseLines, releaseEols), 'utf8')
     console.log(`${GREEN}✔${RESET} Released ${releaseVersion}. ${newHeader}`)
   }
   process.exit(0)
@@ -662,9 +684,7 @@ if (command === 'next') {
     process.exit(1)
   }
 
-  const nextContent = fs.readFileSync(filePath, 'utf8')
-  const nextEol = detectEol(nextContent)
-  const nextLines = nextContent.split(/\r?\n/)
+  const { lines: nextLines, eols: nextEols, eol: nextEol } = readTarget()
   refuseIfInvalid(nextLines)
 
   const existingPlaceholder = nextLines.findIndex(line => compiledPlaceholderRegex.test(line.trim()))
@@ -678,12 +698,12 @@ if (command === 'next') {
   const nextBlock = ['', livePlaceholderText]
   // Keep a blank line between the new block and whatever follows the title.
   if (nextLines[insertAt]?.trim()) nextBlock.push('')
-  nextLines.splice(insertAt, 0, ...nextBlock)
+  insertLines(nextLines, nextEols, insertAt, nextBlock, nextEol)
 
   if (isDryRun) {
-    process.stdout.write(nextLines.join(nextEol))
+    process.stdout.write(joinLines(nextLines, nextEols))
   } else {
-    fs.writeFileSync(filePath, nextLines.join(nextEol), 'utf8')
+    fs.writeFileSync(filePath, joinLines(nextLines, nextEols), 'utf8')
     console.log(`${GREEN}✔${RESET} Unreleased block added.`)
   }
   process.exit(0)
@@ -711,12 +731,10 @@ if (expectedVersion && !isValidVersion(expectedVersion)) {
   process.exit(1)
 }
 
-const content = fs.readFileSync(filePath, 'utf8')
-const eol = detectEol(content)
-const lines = content.split(/\r?\n/)
+const { lines, eols } = readTarget()
 
 // --fix: stable-sort each block's bullets by prefix rank, writing them back into the same line slots.
-if (argv.fix && config.enforcePrefixOrder) {
+if (argv.fix && config.enforcePrefixOrder && !invalidUtf8) {
   const rankOf = (line) => config.allowedPrefixes.indexOf(validationRegex.exec(line)[1])
   let slots = []
   let changed = false
@@ -735,7 +753,7 @@ if (argv.fix && config.enforcePrefixOrder) {
   })
   flush()
   if (changed) {
-    fs.writeFileSync(filePath, lines.join(eol), 'utf8')
+    fs.writeFileSync(filePath, joinLines(lines, eols), 'utf8')
     if (!isJsonMode && !isQuiet) console.log(`${GREEN}✔${RESET} Bullet order fixed.`)
   }
 }

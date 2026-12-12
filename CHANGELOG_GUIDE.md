@@ -62,6 +62,7 @@ With an active unreleased block (topmost, literal placeholder text — not a rea
 | Error message | Fix |
 |---|---|
 | `File must start with a valid title.` | First non-blank line must match the title pattern. |
+| `Not valid UTF-8.` | Re-save the file as UTF-8 (e.g. convert from Latin-1). |
 | `Title not found.` | The file is empty. Add the title at the top. |
 | `Invalid version header. Expected "..."` | A line starts like a version header but does not match `versionPattern`. Fix the version (strict SemVer) and the `YYYY-MM-DD` date. |
 | `Bullet text is empty.` | A bullet has a prefix but no text after it, e.g. `- Fixed:`. Add the text or remove the line. |

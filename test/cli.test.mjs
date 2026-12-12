@@ -2067,3 +2067,163 @@ describe('flatlog block spacing', () => {
     assert.strictEqual(content, '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Fixed: Typo\n\n## 1.0.0 - 2024-01-01\n- Initial release\n')
   })
 })
+
+describe('flatlog byte preservation', () => {
+  let testDir
+  const changelogPath = () => path.join(testDir, 'CHANGELOG.md')
+  const writeBytes = (bytes) => fs.writeFileSync(changelogPath(), Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes, 'utf8'))
+  const readBytes = () => fs.readFileSync(changelogPath())
+
+  // Mixed endings: title and placeholder use CRLF, everything else LF.
+  const MIXED = '# Test Changelog\r\n\n## X.X.X - YYYY-MM-DD\r\n- Fixed: B.\n- Added: A.\n\n## 1.0.0 - 2024-01-01\n- Initial release\n'
+  const MIXED_RELEASED = '# Test Changelog\r\n\n## 1.0.0 - 2024-01-01\n- Initial release\n'
+  // Latin-1 "é" (0xE9) is not valid UTF-8.
+  const latin1 = (text) => Buffer.from(text.replace('é', 'é'), 'latin1')
+  const INVALID_PLACEHOLDER = latin1('# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Fixed: Café.\n- Added: A.\n\n## 1.0.0 - 2024-01-01\n- Initial release\n')
+
+  beforeEach(() => { testDir = tmpTestDir('bytes') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  describe('line endings', () => {
+    it('bullet keeps mixed terminators and inserts with CRLF', async () => {
+      writeBytes('# Test Changelog\r\n\n## X.X.X - YYYY-MM-DD\r\n- Added: A.\n\n## 1.0.0 - 2024-01-01\n- Initial release\n')
+      const result = await runCli(['bullet', 'Fixed: Typo'], { cwd: testDir })
+      assert.strictEqual(result.code, 0)
+      assert.deepStrictEqual(readBytes(), Buffer.from('# Test Changelog\r\n\n## X.X.X - YYYY-MM-DD\r\n- Added: A.\n- Fixed: Typo\r\n\n## 1.0.0 - 2024-01-01\n- Initial release\n'))
+    })
+
+    it('release keeps mixed terminators', async () => {
+      writeBytes('# Test Changelog\r\n\n## X.X.X - YYYY-MM-DD\r\n- Added: A.\n\n## 1.0.0 - 2024-01-01\n- Initial release\n')
+      const result = await runCli(['release', '1.1.0'], { cwd: testDir })
+      assert.strictEqual(result.code, 0)
+      const out = readBytes().toString('utf8')
+      assert.match(out, /^# Test Changelog\r\n\n## 1\.1\.0 - \d{4}-\d{2}-\d{2}\r\n- Added: A\.\n\n## 1\.0\.0 - 2024-01-01\n- Initial release\n$/)
+    })
+
+    it('next keeps mixed terminators and inserts with CRLF', async () => {
+      writeBytes(MIXED_RELEASED)
+      const result = await runCli(['next'], { cwd: testDir })
+      assert.strictEqual(result.code, 0)
+      assert.deepStrictEqual(readBytes(), Buffer.from('# Test Changelog\r\n\r\n## X.X.X - YYYY-MM-DD\r\n\n## 1.0.0 - 2024-01-01\n- Initial release\n'))
+    })
+
+    it('validate --fix keeps mixed terminators in their line slots', async () => {
+      writeBytes(MIXED)
+      const result = await runCli(['validate', '--fix'], { cwd: testDir })
+      assert.strictEqual(result.code, 0)
+      assert.deepStrictEqual(readBytes(), Buffer.from('# Test Changelog\r\n\n## X.X.X - YYYY-MM-DD\r\n- Added: A.\n- Fixed: B.\n\n## 1.0.0 - 2024-01-01\n- Initial release\n'))
+    })
+
+    it('bullet appended after a last line without newline keeps no trailing newline', async () => {
+      writeBytes('# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Added: A.')
+      const result = await runCli(['bullet', 'Fixed: Typo'], { cwd: testDir })
+      assert.strictEqual(result.code, 0)
+      assert.deepStrictEqual(readBytes(), Buffer.from('# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Added: A.\n- Fixed: Typo'))
+    })
+
+    it('release keeps a missing trailing newline missing', async () => {
+      writeBytes('# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Added: A.')
+      await runCli(['release', '1.0.0'], { cwd: testDir })
+      assert(!readBytes().toString('utf8').endsWith('\n'))
+    })
+
+    it('refuses a CR-only file and leaves bytes unchanged', async () => {
+      const original = '# Test Changelog\r\r## X.X.X - YYYY-MM-DD\r- Added: A.\r'
+      writeBytes(original)
+      const result = await runCli(['bullet', 'Fixed: Typo'], { cwd: testDir })
+      assert.strictEqual(result.code, 1)
+      assert.deepStrictEqual(readBytes(), Buffer.from(original))
+    })
+
+    const ordered = MIXED.replace('- Fixed: B.\n- Added: A.', '- Added: A.\n- Fixed: B.')
+    for (const [label, text] of [['LF', ordered.replaceAll('\r\n', '\n')], ['CRLF', ordered.replace(/\r?\n/g, '\r\n')], ['mixed', ordered]]) {
+      it(`--dry-run output equals the written bytes (${label})`, async () => {
+        for (const args of [['bullet', 'Fixed: Typo'], ['release', '2.0.0']]) {
+          writeBytes(text)
+          const dry = await runCli([...args, '--dry-run'], { cwd: testDir })
+          assert.strictEqual(dry.code, 0)
+          await runCli(args, { cwd: testDir })
+          assert.strictEqual(dry.stdout, readBytes().toString('utf8'))
+        }
+      })
+    }
+  })
+
+  describe('encoding', () => {
+    it('validate reports invalid UTF-8', async () => {
+      writeBytes(INVALID_PLACEHOLDER)
+      const result = await runCli(['validate'], { cwd: testDir })
+      assert.strictEqual(result.code, 1)
+      assert.match(result.stderr, /Not valid UTF-8\./)
+    })
+
+    it('validate --json reports invalid UTF-8 in errors', async () => {
+      writeBytes(INVALID_PLACEHOLDER)
+      const result = await runCli(['validate', '--json'], { cwd: testDir })
+      assert.strictEqual(result.code, 1)
+      const report = JSON.parse(result.stdout)
+      assert(report.errors.some(e => e.message === 'Not valid UTF-8.'))
+    })
+
+    for (const args of [['bullet', 'Fixed: Typo'], ['release', '2.0.0'], ['validate', '--fix'], ['get-version'], ['get-release-notes']]) {
+      it(`${args.join(' ')} refuses invalid UTF-8 and leaves bytes unchanged`, async () => {
+        writeBytes(INVALID_PLACEHOLDER)
+        const result = await runCli(args, { cwd: testDir })
+        assert.strictEqual(result.code, 1)
+        assert.match(result.stderr, /Not valid UTF-8\./)
+        assert.deepStrictEqual(readBytes(), INVALID_PLACEHOLDER)
+      })
+    }
+
+    it('next refuses invalid UTF-8 and leaves bytes unchanged', async () => {
+      const original = latin1('# Test Changelog\n\n## 1.0.0 - 2024-01-01\n- Added: Café.\n')
+      writeBytes(original)
+      const result = await runCli(['next'], { cwd: testDir })
+      assert.strictEqual(result.code, 1)
+      assert.deepStrictEqual(readBytes(), original)
+    })
+
+    it('preserves a UTF-8 BOM', async () => {
+      writeBytes('﻿# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Added: A.\n')
+      const result = await runCli(['bullet', 'Fixed: Typo'], { cwd: testDir })
+      assert.strictEqual(result.code, 0)
+      assert.deepStrictEqual(readBytes().subarray(0, 3), Buffer.from([0xEF, 0xBB, 0xBF]))
+    })
+
+    it('preserves multi-byte UTF-8 text', async () => {
+      const original = '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Added: Café 🚀 नेपाली.\n'
+      writeBytes(original)
+      await runCli(['bullet', 'Fixed: Typo'], { cwd: testDir })
+      assert.deepStrictEqual(readBytes(), Buffer.from(original + '- Fixed: Typo\n'))
+    })
+  })
+
+  describe('general', () => {
+    it('preserves trailing whitespace and tabs on untouched lines', async () => {
+      writeBytes('# Test Changelog \t\n\n## X.X.X - YYYY-MM-DD\n- Added: A. \t\n')
+      await runCli(['bullet', 'Fixed: Typo'], { cwd: testDir })
+      assert.deepStrictEqual(readBytes(), Buffer.from('# Test Changelog \t\n\n## X.X.X - YYYY-MM-DD\n- Added: A. \t\n- Fixed: Typo\n'))
+    })
+
+    it('refused commands leave bytes unchanged', async () => {
+      const original = '# Test Changelog\r\n\n## X.X.X - YYYY-MM-DD\n- Bogus: A.\n'
+      writeBytes(original)
+      for (const args of [['bullet', 'Fixed: Typo'], ['release', '1.0.0'], ['next']]) {
+        const result = await runCli(args, { cwd: testDir })
+        assert.strictEqual(result.code, 1)
+        assert.deepStrictEqual(readBytes(), Buffer.from(original))
+      }
+    })
+
+    it('read-only commands never modify the file', async () => {
+      writeBytes(MIXED_RELEASED)
+      const before = fs.statSync(changelogPath()).mtimeMs
+      for (const args of [['validate'], ['get-version'], ['get-release-notes']]) {
+        const result = await runCli(args, { cwd: testDir })
+        assert.strictEqual(result.code, 0)
+      }
+      assert.deepStrictEqual(readBytes(), Buffer.from(MIXED_RELEASED))
+      assert.strictEqual(fs.statSync(changelogPath()).mtimeMs, before)
+    })
+  })
+})
