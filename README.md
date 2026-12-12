@@ -113,6 +113,22 @@ Ordering is SemVer precedence: newest release first, and prerelease identifiers 
 
 By default `get-version` and `get-release-notes` select the **topmost** release — prereleases included, so you always get the release you just cut. Pass `--stable` to select the highest non-prerelease release instead (`get-version --stable` exits `1` if the changelog has only prereleases).
 
+### Numeric versions
+
+Set `versionScheme` to `"numeric"` for projects versioned with dotted numbers that are not SemVer, such as `29.0`, `1.7.2` or `2.0.5.3`:
+
+```json
+{
+  "versionScheme": "numeric"
+}
+```
+
+- A version is two or more dot-separated whole numbers. Leading zeros (`1.07`, `2026.09.01`), single numbers (`5`, `20260901`), tags (`1.0-beta1`), a `v` prefix, `+build` and `_` are rejected. An unpadded date such as `2026.9.1` is accepted.
+- Versions compare segment by segment as integers (`29.0` is newer than `3.0`, `1.10` newer than `1.9`). When one version is a prefix of the other, the longer is newer: `1.0` and `1.0.0` are different releases, and `1.0.0` comes first.
+- There are no prereleases, so `--stable` selects the topmost release.
+- Every header in the file must follow the scheme. One old entry such as `1.0-beta1`, `1.08` or `5` anywhere in the changelog means the file cannot use it.
+- Any value other than `"semver"` (default) or `"numeric"` is an error (exit `1`), not a warning.
+
 ## Configuration
 
 Copy the shipped `.flatlogrc.json` example into your project root, then customize any defaults:
@@ -126,7 +142,8 @@ Copy the shipped `.flatlogrc.json` example into your project root, then customiz
   "initialReleaseText": "Initial release",
   "maxLineLength": 120,
   "enforcePrefixOrder": true,
-  "enforceCapitalization": true
+  "enforceCapitalization": true,
+  "versionScheme": "semver"
 }
 ```
 
@@ -159,7 +176,7 @@ flatlog bullet --file readme.txt "Added: Support PHP 8.4"
 flatlog release --file readme.txt 1.3.0
 ```
 
-- Release headers need a date and a SemVer version. `= 1.2.3 =` and `= 1.9.2.1 =` are rejected, so a readme in that style must be converted first.
+- Release headers need a date. `= 1.2.3 =` is rejected, so a readme in that style must be converted first. A version like `1.9.2.1` is valid with `"versionScheme": "numeric"`, but `= 1.9.2.1 =` is still rejected for having no date.
 - The title and the end heading must not be indented.
 - Only the title, release headers, bullets and blank lines belong inside the section. Move notes like `See changelog.txt for older versions.` out of it.
 - Reported line numbers are lines of the whole file.

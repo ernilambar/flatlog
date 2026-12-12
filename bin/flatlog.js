@@ -27,7 +27,8 @@ const defaultConfig = {
   initialReleaseText: 'Initial release',
   maxLineLength: 120,
   enforcePrefixOrder: true,
-  enforceCapitalization: true
+  enforceCapitalization: true,
+  versionScheme: 'semver'
 }
 
 // 2. Load Configuration Overrides if Present
@@ -40,7 +41,8 @@ const configSchema = {
   maxLineLength: 'number',
   enforcePrefixOrder: 'boolean',
   enforceCapitalization: 'boolean',
-  sectionEndPattern: 'string'
+  sectionEndPattern: 'string',
+  versionScheme: 'string'
 }
 
 // Piped stdout is asynchronous on some platforms, so process.exit() can cut off large output.
@@ -77,6 +79,11 @@ if (fs.existsSync(configPath)) {
       // No fallback: the fallback is unscoped mode, and --fix writes before validation.
       if (key === 'sectionEndPattern' && !isValidRegex(value)) {
         configError = 'Config "sectionEndPattern" must be a valid regular expression.'
+        break
+      }
+      // No fallback: a typo falling back to semver would report every numeric header as invalid.
+      if (key === 'versionScheme' && !['semver', 'numeric'].includes(value)) {
+        configError = 'Config "versionScheme" must be "semver" or "numeric".'
         break
       }
       if (!(key in configSchema)) {
@@ -239,21 +246,60 @@ const joinLines = (lines, eols) => sectionHead + joinRaw(lines, eols) + sectionT
 const semverNumericId = '0|[1-9]\\d*'
 const semverPrereleaseId = '(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)'
 const semverBuildId = '[0-9a-zA-Z-]+'
-const versionPart = `v?(?:${semverNumericId})\\.(?:${semverNumericId})\\.(?:${semverNumericId})(?:-(?:${semverPrereleaseId})(?:\\.(?:${semverPrereleaseId}))*)?(?:\\+(?:${semverBuildId})(?:\\.(?:${semverBuildId}))*)?`
+const semverVersionPart = `v?(?:${semverNumericId})\\.(?:${semverNumericId})\\.(?:${semverNumericId})(?:-(?:${semverPrereleaseId})(?:\\.(?:${semverPrereleaseId}))*)?(?:\\+(?:${semverBuildId})(?:\\.(?:${semverBuildId}))*)?`
 
-// semver.valid() trims input, so reject surrounding whitespace explicitly.
-const isValidVersion = (value) => value === value.trim() && semver.valid(value) !== null
-const invalidVersionMessage = (value) => `Invalid version "${value}". Expected format: X.Y.Z (optionally prefixed with "v" or suffixed with prerelease, e.g. v1.2.3-beta.1)`
+// Two or more dot-separated integers without leading zeros, e.g. 29.0 or 2.0.5.3.
+const numericVersionPart = `(?:${semverNumericId})(?:\\.(?:${semverNumericId}))+`
+const numericVersionRegex = new RegExp(`^${numericVersionPart}$`)
 
-// Canonical identity used for duplicate detection and equality (drops "v" prefix and build metadata).
-const normalizeVersion = (value) => {
-  const parsed = semver.parse(value)
-  return parsed ? parsed.version : null
+// No leading zeros, so a longer digit string is larger and equal lengths compare as strings.
+const compareNumericSegment = (a, b) => {
+  if (a.length !== b.length) return a.length < b.length ? -1 : 1
+  return a < b ? -1 : a > b ? 1 : 0
 }
 
+// All version-specific logic, selected by config.versionScheme.
+const versionSchemes = {
+  semver: {
+    pattern: semverVersionPart,
+    // semver.valid() trims input, so reject surrounding whitespace explicitly.
+    isValid: (value) => value === value.trim() && semver.valid(value) !== null,
+    compare: (a, b) => semver.compare(a, b),
+    isPrerelease: (value) => semver.prerelease(value) !== null,
+    // Canonical identity (drops "v" prefix and build metadata); the raw text when unparseable.
+    key: (value) => semver.valid(value) || value,
+    format: 'X.Y.Z (optionally prefixed with "v" or suffixed with prerelease, e.g. v1.2.3-beta.1)'
+  },
+  numeric: {
+    pattern: numericVersionPart,
+    isValid: (value) => numericVersionRegex.test(value),
+    compare: (a, b) => {
+      const as = a.split('.')
+      const bs = b.split('.')
+      for (let i = 0; i < Math.min(as.length, bs.length); i++) {
+        const result = compareNumericSegment(as[i], bs[i])
+        if (result !== 0) return result
+      }
+      // One is a prefix of the other: the longer is newer (1.0 < 1.0.0).
+      return Math.sign(as.length - bs.length)
+    },
+    isPrerelease: () => false,
+    // No leading zeros, so equal versions are written identically.
+    key: (value) => value,
+    format: 'two or more dot-separated numbers without leading zeros, e.g. 2.0.5.3'
+  }
+}
+const scheme = versionSchemes[config.versionScheme]
+const versionPart = scheme.pattern
+const invalidVersionMessage = (value) => `Invalid version "${value}". Expected format: ${scheme.format}`
+
+// Same release. Versions the scheme cannot parse are the same only when written identically.
+const sameVersion = (a, b) => scheme.isValid(a) && scheme.isValid(b) ? scheme.compare(a, b) === 0 : a === b
+
+// 0 when either side is missing or invalid, so an unparseable header never throws.
 const compareVersions = (a, b) => {
-  if (!a || !b || !isValidVersion(a) || !isValidVersion(b)) return 0
-  return semver.compare(a, b)
+  if (!a || !b || !scheme.isValid(a) || !scheme.isValid(b)) return 0
+  return scheme.compare(a, b)
 }
 
 const universalToken = 'X.X.X'
@@ -445,13 +491,12 @@ function auditLines (lines) {
   let titleFound = false
   let isFirstContentLine = true
   let currentVersion = null
-  let currentVersionNormalized = null
   let currentVersionDate = null
   let hasPlaceholder = false
   let latestStableVersion = null
   let maxBulletRank = -1
   let openRelease = null
-  const versionsFound = []
+  const versionsFound = new Set()
   // The initial-release bullet is only valid in the last (oldest) block of the file.
   const oldestHeaderIdx = lines.findLastIndex(l => compiledVersionRegex.test(l.trim()) || compiledPlaceholderRegex.test(l.trim()))
   const closeRelease = () => {
@@ -490,12 +535,11 @@ function auditLines (lines) {
 
     if (compiledPlaceholderRegex.test(line)) {
       closeRelease()
-      if (versionsFound.length > 0 || currentVersion) {
+      if (versionsFound.size > 0 || currentVersion) {
         report.errors.push({ line: lineNum, message: 'Unreleased block must be at the top of the changelog.' })
       }
       openRelease = { version: null, line: lineNum, bullets: 0 }
       currentVersion = 'placeholder'
-      currentVersionNormalized = null
       hasPlaceholder = true
       maxBulletRank = -1
       return
@@ -505,21 +549,21 @@ function auditLines (lines) {
       const versionMatch = line.match(compiledVersionRegex)
       const extractedVersion = versionMatch[versionGroup]
       const extractedDate = versionMatch[dateGroup]
-      const normalizedVersion = normalizeVersion(extractedVersion)
       closeRelease()
       openRelease = { version: extractedVersion, line: lineNum, bullets: 0 }
       if (!report.metadata.topmostVersion) report.metadata.topmostVersion = extractedVersion
-      if (!latestStableVersion && normalizedVersion && semver.prerelease(normalizedVersion) === null) latestStableVersion = extractedVersion
+      if (!latestStableVersion && scheme.isValid(extractedVersion) && !scheme.isPrerelease(extractedVersion)) latestStableVersion = extractedVersion
 
       if (!isValidDate(extractedDate)) {
         report.errors.push({ line: lineNum, message: `Invalid date: ${extractedDate}` })
       }
 
-      const isDuplicate = versionsFound.includes(normalizedVersion)
+      const versionKey = scheme.key(extractedVersion)
+      const isDuplicate = versionsFound.has(versionKey)
       if (isDuplicate) {
         report.errors.push({ line: lineNum, message: `Version ${extractedVersion} is listed more than once.` })
-      } else if (currentVersionNormalized && currentVersion !== 'placeholder') {
-        const isOlder = compareVersions(normalizedVersion, currentVersionNormalized) < 0
+      } else if (currentVersion && scheme.isValid(currentVersion)) {
+        const isOlder = compareVersions(extractedVersion, currentVersion) < 0
         if (!isOlder) {
           report.errors.push({ line: lineNum, message: `Version ${extractedVersion} is out of order (should come before ${currentVersion}).` })
         }
@@ -530,9 +574,8 @@ function auditLines (lines) {
       }
 
       currentVersion = extractedVersion
-      currentVersionNormalized = normalizedVersion
       currentVersionDate = extractedDate
-      if (!isDuplicate) versionsFound.push(normalizedVersion)
+      versionsFound.add(versionKey)
       maxBulletRank = -1
       return
     }
@@ -575,7 +618,7 @@ function auditLines (lines) {
       report.errors.push({ line: lineNum, message: 'Duplicate title found.' })
     } else if (headerPrefix && line.startsWith(headerPrefix)) {
       closeRelease()
-      report.errors.push({ line: lineNum, message: `Invalid version header. Expected "${config.versionPattern}".` })
+      report.errors.push({ line: lineNum, message: `Invalid version header. Expected "${config.versionPattern}". Version format: ${scheme.format}.` })
       if (!currentVersion) currentVersion = INVALID_HEADER
       maxBulletRank = -1
     } else {
@@ -595,7 +638,7 @@ function auditLines (lines) {
   // A second title after the section matches sectionEndPattern and would silently end it.
   tailTitleLines.forEach(line => report.errors.push({ line, message: 'Duplicate title found.' }))
 
-  report.metadata.releasesChecked = versionsFound.length
+  report.metadata.releasesChecked = versionsFound.size
   return { report, hasPlaceholder, latestStableVersion, currentVersion }
 }
 
@@ -682,7 +725,7 @@ if (command === 'release') {
     process.exit(1)
   }
 
-  if (!isValidVersion(releaseVersion)) {
+  if (!scheme.isValid(releaseVersion)) {
     console.error(`${RED}Error: ${invalidVersionMessage(releaseVersion)}${RESET}`)
     process.exit(1)
   }
@@ -712,10 +755,9 @@ if (command === 'release') {
     process.exit(1)
   }
 
-  const releaseNormalized = normalizeVersion(releaseVersion)
   const alreadyExists = releaseLines.some(line => {
     const m = line.trim().match(compiledVersionRegex)
-    return m && normalizeVersion(m[versionGroup]) === releaseNormalized
+    return m && sameVersion(m[versionGroup], releaseVersion)
   })
   if (alreadyExists) {
     console.error(`${RED}Error: Version ${releaseVersion} already exists in "${targetFile}".${RESET}`)
@@ -727,7 +769,7 @@ if (command === 'release') {
     .find(match => match !== null)
   if (topmostRelease) {
     const topmostVersion = topmostRelease[versionGroup]
-    if (compareVersions(releaseNormalized, normalizeVersion(topmostVersion)) < 0) {
+    if (compareVersions(releaseVersion, topmostVersion) < 0) {
       console.error(`${RED}Error: Version ${releaseVersion} is older than the current release ${topmostVersion}. Newest releases must come first.${RESET}`)
       process.exit(1)
     }
@@ -788,7 +830,7 @@ if (!fs.existsSync(filePath)) {
 
 const expectedVersion = command === 'validate' ? (positionalArgs[0] || null) : null
 
-if (expectedVersion && !isValidVersion(expectedVersion)) {
+if (expectedVersion && !scheme.isValid(expectedVersion)) {
   const message = invalidVersionMessage(expectedVersion)
   if (isJsonMode) {
     console.log(JSON.stringify({ success: false, errors: [{ line: 0, message }], warnings: [] }))
@@ -837,7 +879,7 @@ if (expectedVersion) {
     report.errors.push({ line: 0, message: 'Unreleased block found. Run "flatlog release <version>" before publishing.' })
   } else if (!report.metadata.topmostVersion) {
     report.errors.push({ line: 0, message: `Version mismatch: expected ${expectedVersion} but changelog has no releases.` })
-  } else if (normalizeVersion(expectedVersion) !== normalizeVersion(report.metadata.topmostVersion)) {
+  } else if (!sameVersion(expectedVersion, report.metadata.topmostVersion)) {
     report.errors.push({ line: 0, message: `Version mismatch: expected ${expectedVersion} but changelog has ${report.metadata.topmostVersion}.` })
   }
 }
@@ -858,7 +900,7 @@ if (command === 'get-version') {
 // --- COMMAND: GET-RELEASE-NOTES ---
 if (command === 'get-release-notes') {
   const requestedVersion = positionalArgs[0] || null
-  if (requestedVersion && !isValidVersion(requestedVersion)) {
+  if (requestedVersion && !scheme.isValid(requestedVersion)) {
     console.error(`${RED}Error: ${invalidVersionMessage(requestedVersion)}${RESET}`)
     process.exit(1)
   }
@@ -872,7 +914,6 @@ if (command === 'get-release-notes') {
   let capture = false
   let found = false
   const notes = []
-  const targetNormalized = normalizeVersion(targetVersion)
 
   for (const rawLine of lines) {
     const line = rawLine.trim()
@@ -881,7 +922,7 @@ if (command === 'get-release-notes') {
 
     if (versionMatch || isPlaceholder) {
       if (capture) break
-      if (versionMatch && normalizeVersion(versionMatch[versionGroup]) === targetNormalized) {
+      if (versionMatch && sameVersion(versionMatch[versionGroup], targetVersion)) {
         capture = true
         found = true
       }
