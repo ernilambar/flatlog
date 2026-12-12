@@ -2311,6 +2311,55 @@ describe('flatlog sectionEndPattern', () => {
     })
   })
 
+  describe('safety', () => {
+    const unorderedOutside = HEAD + SECTION + TAIL
+
+    it('validate --fix writes nothing when the sectionEndPattern key is misspelled', async () => {
+      const { sectionEndPattern, ...rest } = WP_CONFIG
+      fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ ...rest, sectionEndpattern: sectionEndPattern }))
+      writeBytes(unorderedOutside)
+      const result = await run(['validate', '--fix'])
+      assert.strictEqual(result.code, 1)
+      assert.doesNotMatch(result.stdout, /Bullet order fixed/)
+      assert.deepStrictEqual(readBytes(), Buffer.from(unorderedOutside))
+    })
+
+    it('validate --fix writes nothing when .flatlogrc.json is not valid JSON', async () => {
+      fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), '{"titlePattern": "^== Changelog ==$",}')
+      const dashed = unorderedOutside.replaceAll('* ', '- ')
+      writeBytes(dashed)
+      const result = await run(['validate', '--fix'])
+      assert.strictEqual(result.code, 1)
+      assert.doesNotMatch(result.stdout, /Bullet order fixed/)
+      assert.deepStrictEqual(readBytes(), Buffer.from(dashed))
+    })
+
+    it('ignores an indented title sample before the section', async () => {
+      const head = HEAD + 'Add this heading:\n\n    == Changelog ==\n\n'
+      writeBytes(head + SECTION + TAIL)
+      const result = await run(['validate'])
+      assert.strictEqual(result.code, 0, result.stderr)
+    })
+
+    it('ignores an indented title sample after the section', async () => {
+      writeBytes(README + '\n    == Changelog ==\n')
+      const result = await run(['validate'])
+      assert.strictEqual(result.code, 0, result.stderr)
+    })
+
+    it('--help and --version still work with an invalid sectionEndPattern', async () => {
+      writeConfig({ sectionEndPattern: '(' })
+      const help = await run(['--help'])
+      assert.strictEqual(help.code, 0)
+      assert.match(help.stdout, /Usage: flatlog/)
+      const version = await run(['--version'])
+      assert.strictEqual(version.code, 0)
+      const validate = await run(['validate'])
+      assert.strictEqual(validate.code, 1)
+      assert.match(validate.stderr, /Config "sectionEndPattern" must be a valid regular expression\./)
+    })
+  })
+
   describe('errors', () => {
     it('reports absolute line numbers', async () => {
       writeBytes(HEAD + SECTION.replace('* Added: Support PHP 8.4', '* Bogus: A.') + TAIL)

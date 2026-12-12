@@ -159,6 +159,8 @@ flatlog bullet --file readme.txt "Added: Support PHP 8.4"
 flatlog release --file readme.txt 1.3.0
 ```
 
+- Release headers need a date and a SemVer version. `= 1.2.3 =` and `= 1.9.2.1 =` are rejected, so a readme in that style must be converted first.
+- The title and the end heading must not be indented.
 - Only the title, release headers, bullets and blank lines belong inside the section. Move notes like `See changelog.txt for older versions.` out of it.
 - Reported line numbers are lines of the whole file.
 - An invalid `sectionEndPattern`, or an invalid `titlePattern` while `sectionEndPattern` is set, is an error (exit `1`), not a warning.

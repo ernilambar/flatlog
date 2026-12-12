@@ -4,6 +4,8 @@
 - Added: `sectionEndPattern` config key to manage a changelog section inside a file like WordPress `readme.txt`
 - Fixed: Write commands keep mixed line endings instead of converting every line to CRLF
 - Fixed: A file that is not valid UTF-8 is rejected instead of being corrupted on write
+- Fixed: `validate --fix` leaves a file that does not start with the title untouched
+- Fixed: `--help` and `--version` work when the config has an invalid `sectionEndPattern`
 
 ## 3.0.0 - 2026-12-11
 - Added: `validate` warns about an empty unreleased block

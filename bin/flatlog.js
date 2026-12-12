@@ -65,6 +65,8 @@ const isValidRegex = (value) => {
 }
 
 let config = { ...defaultConfig }
+// Reported after --help and --version are handled, so a broken config never blocks them.
+let configError = null
 const configPath = path.resolve(process.cwd(), '.flatlogrc.json')
 if (fs.existsSync(configPath)) {
   try {
@@ -74,8 +76,8 @@ if (fs.existsSync(configPath)) {
     for (const [key, value] of Object.entries(raw)) {
       // No fallback: the fallback is unscoped mode, and --fix writes before validation.
       if (key === 'sectionEndPattern' && !isValidRegex(value)) {
-        console.error(`${RED}Error: Config "sectionEndPattern" must be a valid regular expression.${RESET}`)
-        process.exit(1)
+        configError = 'Config "sectionEndPattern" must be a valid regular expression.'
+        break
       }
       if (!(key in configSchema)) {
         console.warn(`${YELLOW}Warning: Unknown config key "${key}". Ignored.${RESET}`)
@@ -118,11 +120,10 @@ if (fs.existsSync(configPath)) {
       validated[key] = value
     }
     // In section mode the default title could match a heading elsewhere and scope the wrong lines.
-    if (titlePatternRejected && validated.sectionEndPattern) {
-      console.error(`${RED}Error: Config "titlePattern" must be a valid regular expression.${RESET}`)
-      process.exit(1)
+    if (!configError && titlePatternRejected && validated.sectionEndPattern) {
+      configError = 'Config "titlePattern" must be a valid regular expression.'
     }
-    if (titlePatternRejected) console.warn(`${YELLOW}${titlePatternRejected}${RESET}`)
+    if (!configError && titlePatternRejected) console.warn(`${YELLOW}${titlePatternRejected}${RESET}`)
     config = { ...defaultConfig, ...validated }
   } catch (e) {
     console.warn(`${YELLOW}Warning: .flatlogrc.json is invalid. Using defaults.${RESET}`)
@@ -210,6 +211,11 @@ Options:
   --help, -h             Show this help message
 `.trim())
   process.exit(0)
+}
+
+if (configError) {
+  console.error(`${RED}Error: ${configError}${RESET}`)
+  process.exit(1)
 }
 
 // --- INTELLIGENT COMPILER ENGINE FOR VERSION PLACEHOLDERS ---
@@ -401,9 +407,10 @@ function readTarget () {
   const eols = parts.filter((_, i) => i % 2 === 1)
   if (!sectionEndRegex) return { lines, eols, eol: detectEol(content) }
 
-  let start = lines.findIndex(line => titleRegex.test(line.trim()))
+  // Headings are matched unindented, so an indented sample of one outside the section is not mistaken for it.
+  let start = lines.findIndex(line => titleRegex.test(line.trimEnd()))
   if (start === -1) start = lines.length
-  let end = lines.findIndex((line, i) => i > start && sectionEndRegex.test(line.trim()))
+  let end = lines.findIndex((line, i) => i > start && sectionEndRegex.test(line.trimEnd()))
   if (end === -1) end = lines.length
   // The terminator before lines[end] belongs to the tail, so the section never ends with one.
   const sectionEolEnd = end === lines.length ? eols.length : end - 1
@@ -413,7 +420,7 @@ function readTarget () {
   sectionTail = end === lines.length ? '' : eols[end - 1] + joinRaw(lines.slice(end), eols.slice(end))
   tailTitleLines = []
   for (let i = end; i < lines.length; i++) {
-    if (titleRegex.test(lines[i].trim())) tailTitleLines.push(i + 1)
+    if (titleRegex.test(lines[i].trimEnd())) tailTitleLines.push(i + 1)
   }
 
   const sectionEols = eols.slice(start, sectionEolEnd)
@@ -794,7 +801,10 @@ if (expectedVersion && !isValidVersion(expectedVersion)) {
 const { lines, eols } = readTarget()
 
 // --fix: stable-sort each block's bullets by prefix rank, writing them back into the same line slots.
-if (argv.fix && config.enforcePrefixOrder && !invalidUtf8) {
+// It writes before validation, so it only touches a file that starts with the title: a config that
+// fell back to defaults or lost sectionEndPattern must not reorder lists in an unrelated file.
+const startsWithTitle = titleRegex.test((lines.find(line => line.trim()) || '').trim())
+if (argv.fix && config.enforcePrefixOrder && !invalidUtf8 && startsWithTitle) {
   const rankOf = (line) => config.allowedPrefixes.indexOf(validationRegex.exec(line)[1])
   let slots = []
   let changed = false
