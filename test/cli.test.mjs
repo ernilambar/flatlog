@@ -2227,3 +2227,238 @@ describe('flatlog byte preservation', () => {
     })
   })
 })
+
+describe('flatlog sectionEndPattern', () => {
+  let testDir
+  const WP_CONFIG = {
+    titlePattern: '^== Changelog ==$',
+    versionPattern: '= {{version}} - YYYY-MM-DD =',
+    bulletSign: '* ',
+    sectionEndPattern: '^== .+ =='
+  }
+  const HEAD = '=== My Plugin ===\nStable tag: 1.2.0\n\n== Description ==\nText untouched by flatlog.\n* Fixed: B.\n* Added: A.\n\n'
+  const TAIL = '== Upgrade Notice ==\n= 1.2.0 - 2026-12-01 =\n= 1.2.0 - 2026-12-01 =\nNot parsed by flatlog.\n'
+  const SECTION = '== Changelog ==\n\n= X.X.X - YYYY-MM-DD =\n* Added: Support PHP 8.4\n\n= 1.2.0 - 2026-12-01 =\n* Fixed: Typo in settings\n\n'
+  const README = HEAD + SECTION + TAIL
+  const readmePath = () => path.join(testDir, 'readme.txt')
+  const writeConfig = (overrides = {}) => fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ ...WP_CONFIG, ...overrides }))
+  const writeBytes = (text) => fs.writeFileSync(readmePath(), Buffer.isBuffer(text) ? text : Buffer.from(text, 'utf8'))
+  const readBytes = () => fs.readFileSync(readmePath())
+  const run = (args) => runCli([...args, '--file', 'readme.txt'], { cwd: testDir })
+
+  beforeEach(() => {
+    testDir = tmpTestDir('section')
+    writeConfig()
+  })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  describe('commands', () => {
+    it('validate passes and ignores content before and after the section', async () => {
+      writeBytes(README)
+      const result = await run(['validate'])
+      assert.strictEqual(result.code, 0, result.stderr)
+    })
+
+    it('bullet inserts inside the section only', async () => {
+      writeBytes(README)
+      const result = await run(['bullet', 'Fixed: Crash'])
+      assert.strictEqual(result.code, 0, result.stderr)
+      assert.deepStrictEqual(readBytes(), Buffer.from(HEAD + SECTION.replace('* Added: Support PHP 8.4\n', '* Added: Support PHP 8.4\n* Fixed: Crash\n') + TAIL))
+    })
+
+    it('release promotes the placeholder inside the section only', async () => {
+      writeBytes(README)
+      const result = await run(['release', '1.3.0'])
+      assert.strictEqual(result.code, 0, result.stderr)
+      const out = readBytes().toString('utf8')
+      assert(out.startsWith(HEAD))
+      assert(out.endsWith(TAIL))
+      assert.match(out, /\n= 1\.3\.0 - \d{4}-\d{2}-\d{2} =\n\* Added: Support PHP 8\.4\n/)
+    })
+
+    it('next adds an unreleased block after the title', async () => {
+      const released = SECTION.replace('= X.X.X - YYYY-MM-DD =\n* Added: Support PHP 8.4\n\n', '')
+      writeBytes(HEAD + released + TAIL)
+      const result = await run(['next'])
+      assert.strictEqual(result.code, 0, result.stderr)
+      assert.deepStrictEqual(readBytes(), Buffer.from(HEAD + released.replace('== Changelog ==\n', '== Changelog ==\n\n= X.X.X - YYYY-MM-DD =\n') + TAIL))
+    })
+
+    it('get-version and get-release-notes read the section', async () => {
+      writeBytes(README.replace('= X.X.X - YYYY-MM-DD =\n* Added: Support PHP 8.4\n\n', ''))
+      const version = await run(['get-version'])
+      assert.strictEqual(version.stdout.trim(), '1.2.0')
+      const notes = await run(['get-release-notes'])
+      assert.strictEqual(notes.code, 0, notes.stderr)
+      assert.match(notes.stdout, /Typo in settings/)
+    })
+
+    it('--dry-run prints the whole file and writes nothing', async () => {
+      writeBytes(README)
+      const result = await run(['bullet', 'Fixed: Crash', '--dry-run'])
+      assert.strictEqual(result.code, 0)
+      assert(result.stdout.startsWith(HEAD))
+      assert(result.stdout.endsWith(TAIL))
+      assert.deepStrictEqual(readBytes(), Buffer.from(README))
+    })
+
+    it('validate --fix reorders the section and leaves a prefixed list outside untouched', async () => {
+      const unordered = SECTION.replace('* Added: Support PHP 8.4\n', '* Fixed: Z.\n* Added: Support PHP 8.4\n')
+      writeBytes(HEAD + unordered + TAIL)
+      const result = await run(['validate', '--fix'])
+      assert.strictEqual(result.code, 0, result.stderr)
+      assert.deepStrictEqual(readBytes(), Buffer.from(HEAD + SECTION.replace('* Added: Support PHP 8.4\n', '* Added: Support PHP 8.4\n* Fixed: Z.\n') + TAIL))
+    })
+  })
+
+  describe('errors', () => {
+    it('reports absolute line numbers', async () => {
+      writeBytes(HEAD + SECTION.replace('* Added: Support PHP 8.4', '* Bogus: A.') + TAIL)
+      const result = await run(['validate'])
+      assert.strictEqual(result.code, 1)
+      assert.match(result.stderr, /readme\.txt:12: error: Invalid prefix/)
+      const json = JSON.parse((await run(['validate', '--json'])).stdout)
+      assert(json.errors.some(e => e.line === 12))
+    })
+
+    it('reports free text inside the section and bullet refuses', async () => {
+      writeBytes(HEAD + SECTION + 'See changelog.txt for older versions.\n\n' + TAIL)
+      const result = await run(['validate'])
+      assert.strictEqual(result.code, 1)
+      assert.match(result.stderr, /readme\.txt:17: error: Unexpected content\./)
+      assert.strictEqual((await run(['bullet', 'Fixed: Crash'])).code, 1)
+    })
+
+    it('version mismatch prints without a line number', async () => {
+      writeBytes(README.replace('= X.X.X - YYYY-MM-DD =\n* Added: Support PHP 8.4\n\n', ''))
+      const result = await run(['validate', '9.9.9'])
+      assert.strictEqual(result.code, 1)
+      assert.match(result.stderr, /readme\.txt: error: Version mismatch/)
+    })
+
+    it('reports a missing title without a line number', async () => {
+      writeBytes(HEAD + TAIL)
+      const result = await run(['validate'])
+      assert.strictEqual(result.code, 1)
+      assert.match(result.stderr, /readme\.txt: error: Title not found\./)
+    })
+
+    it('reports a duplicate title after the section', async () => {
+      const original = README + '\n== Changelog ==\n* Added: X.\n'
+      writeBytes(original)
+      const result = await run(['validate'])
+      assert.strictEqual(result.code, 1)
+      assert.match(result.stderr, /readme\.txt:22: error: Duplicate title found\./)
+      const json = JSON.parse((await run(['validate', '--json'])).stdout)
+      assert(json.errors.some(e => e.line === 22 && e.message === 'Duplicate title found.'))
+      for (const args of [['bullet', 'Fixed: Crash'], ['release', '1.3.0'], ['next'], ['get-version'], ['get-release-notes']]) {
+        const refused = await run(args)
+        assert.strictEqual(refused.code, 1, args.join(' '))
+        assert.deepStrictEqual(readBytes(), Buffer.from(original))
+      }
+    })
+
+    it('refuses bytes that are not valid UTF-8 outside the section', async () => {
+      const original = Buffer.from(README.replace('Text untouched', 'Café text'), 'latin1')
+      writeBytes(original)
+      for (const args of [['bullet', 'Fixed: Crash'], ['release', '1.3.0'], ['validate', '--fix']]) {
+        const result = await run(args)
+        assert.strictEqual(result.code, 1)
+        assert.match(result.stderr, /Not valid UTF-8\./)
+        assert.deepStrictEqual(readBytes(), original)
+      }
+    })
+  })
+
+  describe('config', () => {
+    for (const [label, value] of [['invalid', '[unterminated'], ['empty', ''], ['non-string', 5]]) {
+      it(`${label} sectionEndPattern exits 1 for every command`, async () => {
+        writeBytes(README.replace('* Added: Support PHP 8.4\n', '* Fixed: Z.\n* Added: Support PHP 8.4\n'))
+        writeConfig({ sectionEndPattern: value })
+        for (const args of [['validate'], ['validate', '--fix'], ['bullet', 'Fixed: Crash'], ['release', '1.3.0'], ['next'], ['get-version'], ['get-release-notes'], ['init']]) {
+          const result = await run(args)
+          assert.strictEqual(result.code, 1, args.join(' '))
+          assert.match(result.stderr, /Config "sectionEndPattern" must be a valid regular expression\./)
+        }
+        assert.deepStrictEqual(readBytes(), Buffer.from(README.replace('* Added: Support PHP 8.4\n', '* Fixed: Z.\n* Added: Support PHP 8.4\n')))
+      })
+    }
+
+    it('invalid titlePattern is a hard error in section mode, whichever key comes first', async () => {
+      writeBytes(README)
+      for (const raw of [{ titlePattern: '[bad', sectionEndPattern: '^== .+ ==' }, { sectionEndPattern: '^== .+ ==', titlePattern: '[bad' }]) {
+        fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify(raw))
+        const result = await run(['validate'])
+        assert.strictEqual(result.code, 1)
+        assert.match(result.stderr, /Error: Config "titlePattern" must be a valid regular expression\./)
+      }
+    })
+  })
+
+  describe('section placement', () => {
+    it('handles the changelog as the last section (ends at EOF)', async () => {
+      writeBytes(HEAD + SECTION)
+      const result = await run(['bullet', 'Fixed: Crash'])
+      assert.strictEqual(result.code, 0, result.stderr)
+      assert.deepStrictEqual(readBytes(), Buffer.from(HEAD + SECTION.replace('PHP 8.4\n', 'PHP 8.4\n* Fixed: Crash\n')))
+    })
+
+    it('handles the changelog as the first section', async () => {
+      writeBytes(SECTION + TAIL)
+      assert.strictEqual((await run(['validate'])).code, 0)
+    })
+
+    it('handles trailing whitespace on the title and end heading', async () => {
+      writeBytes(HEAD + SECTION.replace('== Changelog ==', '== Changelog ==  ') + TAIL.replace('== Upgrade Notice ==', '== Upgrade Notice == '))
+      const result = await run(['validate'])
+      assert.strictEqual(result.code, 0, result.stderr)
+    })
+  })
+
+  describe('line endings', () => {
+    const crlf = (text) => text.replace(/\n/g, '\r\n')
+
+    it('preserves a CRLF file byte for byte', async () => {
+      writeBytes(crlf(README))
+      await run(['bullet', 'Fixed: Crash'])
+      assert.deepStrictEqual(readBytes(), Buffer.from(crlf(HEAD + SECTION.replace('PHP 8.4\n', 'PHP 8.4\n* Fixed: Crash\n') + TAIL)))
+    })
+
+    it('keeps LF head and tail around a CRLF section', async () => {
+      writeBytes(HEAD + crlf(SECTION) + TAIL)
+      await run(['bullet', 'Fixed: Crash'])
+      assert.deepStrictEqual(readBytes(), Buffer.from(HEAD + crlf(SECTION.replace('PHP 8.4\n', 'PHP 8.4\n* Fixed: Crash\n')) + TAIL))
+    })
+
+    it('inserts LF lines into an LF section inside a CRLF file', async () => {
+      writeBytes(crlf(HEAD) + SECTION + crlf(TAIL))
+      await run(['bullet', 'Fixed: Crash'])
+      assert.deepStrictEqual(readBytes(), Buffer.from(crlf(HEAD) + SECTION.replace('PHP 8.4\n', 'PHP 8.4\n* Fixed: Crash\n') + crlf(TAIL)))
+    })
+
+    it('keeps mixed endings outside the section', async () => {
+      const head = HEAD.replace('Stable tag: 1.2.0\n', 'Stable tag: 1.2.0\r\n')
+      const tail = TAIL.replace('Not parsed by flatlog.\n', 'Not parsed by flatlog.\r\n')
+      writeBytes(head + SECTION + tail)
+      const result = await run(['bullet', 'Fixed: Crash'])
+      assert.strictEqual(result.code, 0, result.stderr)
+      assert.deepStrictEqual(readBytes(), Buffer.from(head + SECTION.replace('PHP 8.4\n', 'PHP 8.4\n* Fixed: Crash\n') + tail))
+    })
+
+    it('uses the file ending for a title-only section at EOF', async () => {
+      writeBytes(crlf(HEAD) + '== Changelog ==')
+      const result = await run(['bullet', 'Added: First'])
+      assert.strictEqual(result.code, 0, result.stderr)
+      assert.deepStrictEqual(readBytes(), Buffer.from(crlf(HEAD) + '== Changelog ==\r\n\r\n= X.X.X - YYYY-MM-DD =\r\n* Added: First'))
+    })
+
+    it('uses the file ending when the title is directly followed by the end heading', async () => {
+      writeBytes(crlf(HEAD + '== Changelog ==\n' + TAIL))
+      const next = await run(['next'])
+      assert.strictEqual(next.code, 0, next.stderr)
+      const bullet = await run(['bullet', 'Added: First'])
+      assert.strictEqual(bullet.code, 0, bullet.stderr)
+      assert.deepStrictEqual(readBytes(), Buffer.from(crlf(HEAD + '== Changelog ==\n\n= X.X.X - YYYY-MM-DD =\n* Added: First\n' + TAIL)))
+    })
+  })
+})

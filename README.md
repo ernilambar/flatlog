@@ -140,6 +140,30 @@ Copy the shipped `.flatlogrc.json` example into your project root, then customiz
 }
 ```
 
+### Changelog section inside a larger file
+
+`sectionEndPattern` (no default) scopes flatlog to one section of a larger file, such as the `== Changelog ==` section of a WordPress `readme.txt`. The section starts at the first line matching `titlePattern` and ends before the next line matching `sectionEndPattern`, or at the end of the file. Everything outside the section is ignored and written back byte for byte. Inside it, every rule above applies unchanged.
+
+```json
+{
+  "titlePattern": "^== Changelog ==$",
+  "versionPattern": "= {{version}} - YYYY-MM-DD =",
+  "bulletSign": "* ",
+  "sectionEndPattern": "^== .+ ==$"
+}
+```
+
+```bash
+flatlog validate --file readme.txt
+flatlog bullet --file readme.txt "Added: Support PHP 8.4"
+flatlog release --file readme.txt 1.3.0
+```
+
+- Only the title, release headers, bullets and blank lines belong inside the section. Move notes like `See changelog.txt for older versions.` out of it.
+- Reported line numbers are lines of the whole file.
+- An invalid `sectionEndPattern`, or an invalid `titlePattern` while `sectionEndPattern` is set, is an error (exit `1`), not a warning.
+- One `.flatlogrc.json` applies to every target, so one repo cannot manage both a `CHANGELOG.md` and a `readme.txt`.
+
 ## Upgrading from 2.x
 
 3.0.0 is stricter. A changelog that passed `validate` on 2.x can fail with no edit. Run `flatlog validate` after upgrading and fix what it reports:

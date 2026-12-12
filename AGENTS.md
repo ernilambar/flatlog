@@ -29,6 +29,7 @@ There is no build step (plain Node.js, no compilation) and no type checker (plai
 - **Standard JS style** — no semicolons, single quotes, no trailing commas.
 - **Entry point** is `bin/flatlog.js`; keep CLI argument parsing there.
 - **Validation** lives in one place, `auditLines()`. Every command except `init` and `validate` calls `refuseIfInvalid()` first, so a new rule there applies to all commands.
+- **File I/O** goes through `readTarget()` and `joinLines()`. With `sectionEndPattern` set, `readTarget()` returns only the section's lines and `joinLines()` re-adds the untouched text around it, so commands never handle the rest of the file.
 - **Configuration** is loaded from `.flatlogrc.json` if present — never hardcode defaults that users can override.
 - **Changelog entries** — read `CHANGELOG_GUIDE.md` before editing `CHANGELOG.md`.
 

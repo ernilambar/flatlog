@@ -39,7 +39,8 @@ const configSchema = {
   initialReleaseText: 'string',
   maxLineLength: 'number',
   enforcePrefixOrder: 'boolean',
-  enforceCapitalization: 'boolean'
+  enforceCapitalization: 'boolean',
+  sectionEndPattern: 'string'
 }
 
 // Piped stdout is asynchronous on some platforms, so process.exit() can cut off large output.
@@ -53,13 +54,29 @@ const GREEN = '\x1b[32m'
 const YELLOW = '\x1b[33m'
 const RESET = '\x1b[0m'
 
+const isValidRegex = (value) => {
+  if (typeof value !== 'string' || value.length === 0) return false
+  try {
+    RegExp(value)
+    return true
+  } catch (e) {
+    return false
+  }
+}
+
 let config = { ...defaultConfig }
 const configPath = path.resolve(process.cwd(), '.flatlogrc.json')
 if (fs.existsSync(configPath)) {
   try {
     const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'))
     const validated = {}
+    let titlePatternRejected = null
     for (const [key, value] of Object.entries(raw)) {
+      // No fallback: the fallback is unscoped mode, and --fix writes before validation.
+      if (key === 'sectionEndPattern' && !isValidRegex(value)) {
+        console.error(`${RED}Error: Config "sectionEndPattern" must be a valid regular expression.${RESET}`)
+        process.exit(1)
+      }
       if (!(key in configSchema)) {
         console.warn(`${YELLOW}Warning: Unknown config key "${key}". Ignored.${RESET}`)
         continue
@@ -67,7 +84,9 @@ if (fs.existsSync(configPath)) {
       const expected = configSchema[key]
       const actual = Array.isArray(value) ? 'array' : typeof value
       if (actual !== expected) {
-        console.warn(`${YELLOW}Warning: Config "${key}" expects ${expected}, got ${actual}. Using default.${RESET}`)
+        const message = `Warning: Config "${key}" expects ${expected}, got ${actual}. Using default.`
+        if (key === 'titlePattern') titlePatternRejected = message
+        else console.warn(`${YELLOW}${message}${RESET}`)
         continue
       }
       if (key === 'allowedPrefixes' && value.length === 0) {
@@ -79,7 +98,9 @@ if (fs.existsSync(configPath)) {
         continue
       }
       if (['bulletSign', 'titlePattern', 'versionPattern', 'initialReleaseText'].includes(key) && value.length === 0) {
-        console.warn(`${YELLOW}Warning: Config "${key}" cannot be empty. Using default.${RESET}`)
+        const message = `Warning: Config "${key}" cannot be empty. Using default.`
+        if (key === 'titlePattern') titlePatternRejected = message
+        else console.warn(`${YELLOW}${message}${RESET}`)
         continue
       }
       if (key === 'maxLineLength' && (!Number.isInteger(value) || value <= 0)) {
@@ -90,16 +111,18 @@ if (fs.existsSync(configPath)) {
         console.warn(`${YELLOW}Warning: Config "versionPattern" must contain "{{version}}" and "YYYY-MM-DD". Using default.${RESET}`)
         continue
       }
-      if (key === 'titlePattern') {
-        try {
-          RegExp(value)
-        } catch (e) {
-          console.warn(`${YELLOW}Warning: Config "titlePattern" is not a valid regular expression. Using default.${RESET}`)
-          continue
-        }
+      if (key === 'titlePattern' && !isValidRegex(value)) {
+        titlePatternRejected = 'Warning: Config "titlePattern" is not a valid regular expression. Using default.'
+        continue
       }
       validated[key] = value
     }
+    // In section mode the default title could match a heading elsewhere and scope the wrong lines.
+    if (titlePatternRejected && validated.sectionEndPattern) {
+      console.error(`${RED}Error: Config "titlePattern" must be a valid regular expression.${RESET}`)
+      process.exit(1)
+    }
+    if (titlePatternRejected) console.warn(`${YELLOW}${titlePatternRejected}${RESET}`)
     config = { ...defaultConfig, ...validated }
   } catch (e) {
     console.warn(`${YELLOW}Warning: .flatlogrc.json is invalid. Using defaults.${RESET}`)
@@ -201,7 +224,9 @@ const isValidDate = (str) => {
   return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d
 }
 const detectEol = (text) => text.includes('\r\n') ? '\r\n' : '\n'
-const joinLines = (lines, eols) => lines.map((line, i) => line + (eols[i] ?? '')).join('')
+const joinRaw = (lines, eols) => lines.map((line, i) => line + (eols[i] ?? '')).join('')
+// Rebuilds the whole file: the untouched text around the section plus the (possibly edited) section.
+const joinLines = (lines, eols) => sectionHead + joinRaw(lines, eols) + sectionTail
 
 // Strict SemVer 2.0.0 token (optional leading "v") used to match version headers.
 // Every inner group is non-capturing so header capture-group indices stay stable.
@@ -246,6 +271,7 @@ const headerPrefix = versionTokenIndex === Infinity ? '' : config.versionPattern
 const INVALID_HEADER = 'invalid-header'
 
 const titleRegex = new RegExp(config.titlePattern)
+const sectionEndRegex = config.sectionEndPattern ? new RegExp(config.sectionEndPattern) : null
 const prefixEscaped = config.allowedPrefixes.map(escapeRegex).join('|')
 const bulletEscaped = escapeRegex(config.bulletSign)
 const validationRegex = new RegExp(`^${bulletEscaped}(${prefixEscaped}) (?=\\S).*$`)
@@ -357,17 +383,44 @@ if (fs.existsSync(filePath) && !fs.statSync(filePath).isFile()) {
 
 // Set by readTarget(); auditLines() reports it so no command writes a file it cannot read losslessly.
 let invalidUtf8 = false
+// Set by readTarget() when sectionEndPattern is set: the section's first line index, the untouched
+// text before and after it, and the absolute line of every title after the section.
+let sectionStart = 0
+let sectionHead = ''
+let sectionTail = ''
+let tailTitleLines = []
 
 // Returns lines without terminators, plus each terminator as read (eols[k] follows lines[k]).
+// With sectionEndPattern set, returns only the section's lines.
 function readTarget () {
   const buffer = fs.readFileSync(filePath)
   invalidUtf8 = !isUtf8(buffer)
   const content = buffer.toString('utf8')
   const parts = content.split(/(\r?\n)/)
+  const lines = parts.filter((_, i) => i % 2 === 0)
+  const eols = parts.filter((_, i) => i % 2 === 1)
+  if (!sectionEndRegex) return { lines, eols, eol: detectEol(content) }
+
+  let start = lines.findIndex(line => titleRegex.test(line.trim()))
+  if (start === -1) start = lines.length
+  let end = lines.findIndex((line, i) => i > start && sectionEndRegex.test(line.trim()))
+  if (end === -1) end = lines.length
+  // The terminator before lines[end] belongs to the tail, so the section never ends with one.
+  const sectionEolEnd = end === lines.length ? eols.length : end - 1
+
+  sectionStart = start
+  sectionHead = joinRaw(lines.slice(0, start), eols.slice(0, start))
+  sectionTail = end === lines.length ? '' : eols[end - 1] + joinRaw(lines.slice(end), eols.slice(end))
+  tailTitleLines = []
+  for (let i = end; i < lines.length; i++) {
+    if (titleRegex.test(lines[i].trim())) tailTitleLines.push(i + 1)
+  }
+
+  const sectionEols = eols.slice(start, sectionEolEnd)
   return {
-    lines: parts.filter((_, i) => i % 2 === 0),
-    eols: parts.filter((_, i) => i % 2 === 1),
-    eol: detectEol(content)
+    lines: lines.slice(start, end),
+    eols: sectionEols,
+    eol: sectionEols.length ? detectEol(sectionEols.join('')) : detectEol(content)
   }
 }
 
@@ -527,6 +580,13 @@ function auditLines (lines) {
   if (isFirstContentLine) {
     report.errors.push({ line: 0, message: 'Title not found.' })
   }
+
+  // Section lines are relative; report absolute file lines. Line 0 means file-level.
+  for (const entry of [...report.errors, ...report.warnings]) {
+    if (entry.line > 0) entry.line += sectionStart
+  }
+  // A second title after the section matches sectionEndPattern and would silently end it.
+  tailTitleLines.forEach(line => report.errors.push({ line, message: 'Duplicate title found.' }))
 
   report.metadata.releasesChecked = versionsFound.length
   return { report, hasPlaceholder, latestStableVersion, currentVersion }
