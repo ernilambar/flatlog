@@ -74,7 +74,7 @@ All commands exit `0` on success and `1` on failure.
 
 A changelog must be valid UTF-8. A file that is not fails `validate` with `Not valid UTF-8.`, and no other command reads or writes it. Write commands keep each existing line's ending (LF or CRLF) and give new lines CRLF if the file has any CRLF line, LF otherwise.
 
-Warnings (line too long, a date newer than a later version's, an empty unreleased block) are printed by `validate` but never change the exit code, and never block other commands.
+Warnings (line too long, a date newer than a later version's when `versionPattern` has a date, an empty unreleased block) are printed by `validate` but never change the exit code, and never block other commands.
 
 ## JSON output
 
@@ -147,6 +147,10 @@ Copy the shipped `.flatlogrc.json` example into your project root, then customiz
 }
 ```
 
+`versionPattern` must contain `{{version}}`. `YYYY-MM-DD` is optional: leave it out for dateless headers such as `## 1.2.0`. One changelog uses one header style, so dated and dateless headers cannot be mixed. A pattern with a partial date token, such as `YYYY-MM-D` or `yyyy-mm-dd`, is an error (exit `1`) on every command.
+
+> **Behavior change:** a `versionPattern` without `YYYY-MM-DD` used to be ignored with a warning, and the dated default was used. It now applies as written, so a dated changelog under such a config fails until the config or the headers are fixed.
+
 `enforcePrefixOrder` (default `true`) makes `validate` require bullets within each block to be grouped in `allowedPrefixes` order (`Added:` → `Changed:` → `Fixed:` by default); `bullet` inserts each entry at the end of its group. Run `flatlog validate --fix` to reorder bullets automatically; other errors still need manual fixes.
 
 `enforceCapitalization` (default `true`) makes `validate` and `bullet` reject a bullet whose first word after the prefix starts with a lowercase letter and has no capital (`- Fixed: crash on launch`, `- Fixed: v2 API`). Words with a capital anywhere pass (`iOS`, `macOS`, `jQuery`), as do words that start with a digit or symbol (`404`, `3rd-party`, `--dry-run`), non-Latin scripts and text in backticks. Write lowercase names in backticks (`` - Fixed: `npm ci` fails ``), or turn the rule off:
@@ -176,7 +180,9 @@ flatlog bullet --file readme.txt "Added: Support PHP 8.4"
 flatlog release --file readme.txt 1.3.0
 ```
 
-- Release headers need a date. `= 1.2.3 =` is rejected, so a readme in that style must be converted first. A version like `1.9.2.1` is valid with `"versionScheme": "numeric"`, but `= 1.9.2.1 =` is still rejected for having no date.
+For dateless headers such as `= 1.2.3 =`, use `"versionPattern": "= {{version}} ="`.
+
+- One changelog uses one header style. A readme that mixes dated and dateless headers must be made consistent first. A version like `1.9.2.1` needs `"versionScheme": "numeric"`.
 - The title and the end heading must not be indented.
 - Only the title, release headers, bullets and blank lines belong inside the section. Move notes like `See changelog.txt for older versions.` out of it.
 - Reported line numbers are lines of the whole file.

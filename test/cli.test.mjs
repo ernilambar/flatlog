@@ -88,10 +88,19 @@ describe('config schema validation', () => {
 
   it('warns and falls back when versionPattern is missing required tokens', async () => {
     fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
-    fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ versionPattern: '## {{version}}' }))
+    fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ versionPattern: '## version - YYYY-MM-DD' }))
     const result = await runCli(['validate'], { cwd: testDir })
     assert.strictEqual(result.code, 0)
-    assert.match(result.stderr, /must contain/)
+    assert.match(result.stderr, /must contain "\{\{version\}\}"\. Using default/)
+  })
+
+  it('applies a versionPattern without a date instead of falling back', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ versionPattern: '## {{version}}' }))
+    const result = await runCli(['validate'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(stripVTControlCharacters(result.stdout + result.stderr), /Invalid version header/)
+    assert.doesNotMatch(result.stderr, /Using default/)
   })
 
   it('warns and falls back when allowedPrefixes is empty', async () => {
@@ -2762,5 +2771,162 @@ describe('flatlog semver identity without normalizeVersion', () => {
     const identical = await run(['validate'])
     assert.strictEqual(identical.code, 1)
     assert.match(identical.stderr, /listed more than once/)
+  })
+})
+
+describe('flatlog dateless versionPattern', () => {
+  let testDir
+
+  const DATELESS = `# Test Changelog
+
+## 1.2.0
+- Fixed: Something.
+
+## 1.1.0-beta.1
+- Added: Beta feature.
+
+## 1.0.0
+- Initial release
+`
+
+  const DATELESS_WITH_PLACEHOLDER = `# Test Changelog
+
+## X.X.X
+- Added: New feature.
+
+## 1.0.0
+- Initial release
+`
+
+  const changelogPath = () => path.join(testDir, 'CHANGELOG.md')
+  const writeChangelog = (text) => fs.writeFileSync(changelogPath(), text)
+  const readChangelog = () => fs.readFileSync(changelogPath(), 'utf8')
+  const writeConfig = (config) => fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify(config))
+  const output = (result) => stripVTControlCharacters(result.stdout + result.stderr)
+
+  beforeEach(() => {
+    testDir = tmpTestDir('dateless')
+    writeConfig({ versionPattern: '## {{version}}' })
+  })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  it('init writes a header with no date', async () => {
+    const result = await runCli(['init'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+    assert.strictEqual(readChangelog(), '# Changelog\n\n## 1.0.0\n- Initial release\n')
+  })
+
+  it('next writes a dateless placeholder', async () => {
+    writeChangelog(VALID_CHANGELOG.replace(' - 2024-01-01', ''))
+    const result = await runCli(['next'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+    assert.match(readChangelog(), /\n## X\.X\.X\n/)
+  })
+
+  it('release writes a header with no date', async () => {
+    writeChangelog(DATELESS_WITH_PLACEHOLDER)
+    const result = await runCli(['release', '1.2.0'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+    assert.strictEqual(readChangelog(), DATELESS_WITH_PLACEHOLDER.replace('## X.X.X', '## 1.2.0'))
+  })
+
+  it('release refuses a duplicate version', async () => {
+    writeChangelog(DATELESS_WITH_PLACEHOLDER)
+    const result = await runCli(['release', '1.0.0'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(output(result), /already exists/)
+    assert.strictEqual(readChangelog(), DATELESS_WITH_PLACEHOLDER)
+  })
+
+  it('release refuses a version older than the topmost release', async () => {
+    writeChangelog(DATELESS_WITH_PLACEHOLDER)
+    const result = await runCli(['release', '0.9.0'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.strictEqual(readChangelog(), DATELESS_WITH_PLACEHOLDER)
+  })
+
+  it('get-version prints the topmost version', async () => {
+    writeChangelog(DATELESS.replace('## 1.2.0\n- Fixed: Something.\n\n', ''))
+    const result = await runCli(['get-version'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+    assert.strictEqual(result.stdout.trim(), '1.1.0-beta.1')
+    const stable = await runCli(['get-version', '--stable'], { cwd: testDir })
+    assert.strictEqual(stable.code, 0, stable.stderr)
+    assert.strictEqual(stable.stdout.trim(), '1.0.0')
+  })
+
+  it('get-release-notes prints the latest and a given release', async () => {
+    writeChangelog(DATELESS)
+    const latest = await runCli(['get-release-notes'], { cwd: testDir })
+    assert.strictEqual(latest.code, 0, latest.stderr)
+    assert.strictEqual(latest.stdout.trim(), '- Fixed: Something.')
+    const given = await runCli(['get-release-notes', '1.1.0-beta.1'], { cwd: testDir })
+    assert.strictEqual(given.code, 0, given.stderr)
+    assert.strictEqual(given.stdout.trim(), '- Added: Beta feature.')
+  })
+
+  it('validate passes on a dateless changelog', async () => {
+    writeChangelog(DATELESS)
+    const result = await runCli(['validate'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+  })
+
+  it('validate catches out-of-order, duplicate and empty releases', async () => {
+    writeChangelog('# Test Changelog\n\n## 1.0.0\n- Fixed: A.\n\n## 1.1.0\n- Fixed: B.\n\n## 1.1.0\n\n## 0.9.0\n- Initial release\n')
+    const result = await runCli(['validate', '--json'], { cwd: testDir })
+    const messages = JSON.parse(result.stdout).errors.map(e => e.message)
+    assert.strictEqual(result.code, 1)
+    assert(messages.some(m => /1\.1\.0 is out of order/.test(m)), messages.join('\n'))
+    assert(messages.some(m => /1\.1\.0 is listed more than once/.test(m)), messages.join('\n'))
+    assert(messages.some(m => /1\.1\.0 has no entries/.test(m)), messages.join('\n'))
+  })
+
+  it('validate rejects a dated header', async () => {
+    writeChangelog(VALID_CHANGELOG)
+    const result = await runCli(['validate'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(output(result), /Invalid version header/)
+  })
+
+  it('section mode works end to end and leaves text outside the section unchanged', async () => {
+    writeConfig({
+      titlePattern: '^== Changelog ==$',
+      sectionEndPattern: '^== .+ ==$',
+      versionPattern: '= {{version}} =',
+      bulletSign: '* ',
+      versionScheme: 'numeric'
+    })
+    const head = '=== My Plugin ===\nStable tag: 1.2\n\n== Description ==\nText.\n\n'
+    const tail = '== Upgrade Notice ==\n= 1.2 =\nNot parsed.\n'
+    const readme = path.join(testDir, 'readme.txt')
+    fs.writeFileSync(readme, head + '== Changelog ==\n\n= 1.2 =\n* Fixed: Typo.\n\n' + tail)
+    const run = (args) => runCli([...args, '--file', 'readme.txt'], { cwd: testDir })
+
+    for (const args of [['validate'], ['next'], ['bullet', 'Added: Feature'], ['release', '1.3']]) {
+      const result = await run(args)
+      assert.strictEqual(result.code, 0, `${args.join(' ')}: ${result.stderr}`)
+    }
+    assert.strictEqual(fs.readFileSync(readme, 'utf8'), head + '== Changelog ==\n\n= 1.3 =\n* Added: Feature\n\n= 1.2 =\n* Fixed: Typo.\n\n' + tail)
+    const version = await run(['get-version'])
+    assert.strictEqual(version.stdout.trim(), '1.3')
+  })
+
+  for (const pattern of ['## {{version}} - YYYY-MM-D', '## {{version}} - yyyy-mm-dd', '## {{version}} - YY-MM-DD', '## {{version}} - MM/DD/YY']) {
+    it(`partial date token "${pattern}" is a config error`, async () => {
+      writeChangelog(VALID_CHANGELOG)
+      writeConfig({ versionPattern: pattern })
+      const result = await runCli(['get-version'], { cwd: testDir })
+      assert.strictEqual(result.code, 1)
+      assert.match(output(result), /Config "versionPattern" must contain "YYYY-MM-DD" or no date\./)
+      assert.strictEqual((await runCli(['--help'], { cwd: testDir })).code, 0)
+      assert.strictEqual((await runCli(['--version'], { cwd: testDir })).code, 0)
+    })
+  }
+
+  it('accepts a dateless pattern with a word like "added"', async () => {
+    writeConfig({ versionPattern: '## {{version}} (added)' })
+    writeChangelog('# Test Changelog\n\n## 1.0.0 (added)\n- Initial release\n')
+    const result = await runCli(['validate'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
   })
 })

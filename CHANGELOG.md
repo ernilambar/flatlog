@@ -3,11 +3,11 @@
 ## X.X.X - YYYY-MM-DD
 - Added: `sectionEndPattern` config key to manage a changelog section inside a file like WordPress `readme.txt`
 - Added: `versionScheme` config key; `numeric` accepts dotted versions like `29.0` and `2.0.5.3`
-- Changed: The invalid version header error states the expected version format
+- Added: Optional date in version headers when `versionPattern` omits `YYYY-MM-DD`
+- Changed: A `versionPattern` with a partial date token is a config error
+- Changed: A `versionPattern` without `YYYY-MM-DD` now applies instead of falling back to the default
 - Fixed: Write commands keep mixed line endings instead of converting every line to CRLF
 - Fixed: A file that is not valid UTF-8 is rejected instead of being corrupted on write
-- Fixed: `validate --fix` leaves a file that does not start with the title untouched
-- Fixed: `--help` and `--version` work when the config has an invalid `sectionEndPattern`
 
 ## 3.0.0 - 2026-12-11
 - Added: `validate` warns about an empty unreleased block
