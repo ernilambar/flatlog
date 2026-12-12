@@ -1,6 +1,6 @@
 # flatlog Changelog
 
-## X.X.X - YYYY-MM-DD
+## 3.1.0 - 2026-12-12
 - Added: `sectionEndPattern` config key to manage a changelog section inside a file like WordPress `readme.txt`
 - Added: `versionScheme` config key; `numeric` accepts dotted versions like `29.0` and `2.0.5.3`
 - Added: Optional date in version headers when `versionPattern` omits `YYYY-MM-DD`
