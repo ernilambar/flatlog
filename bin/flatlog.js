@@ -86,6 +86,11 @@ if (fs.existsSync(configPath)) {
         configError = 'Config "versionScheme" must be "semver" or "numeric".'
         break
       }
+      // No fallback: a mistyped date token would be treated as dateless and written as literal text.
+      if (key === 'versionPattern' && typeof value === 'string' && /[ymd]{2,4}[-/.][ymd]{1,4}/i.test(value) && !value.includes('YYYY-MM-DD')) {
+        configError = 'Config "versionPattern" must contain "YYYY-MM-DD" or no date.'
+        break
+      }
       if (!(key in configSchema)) {
         console.warn(`${YELLOW}Warning: Unknown config key "${key}". Ignored.${RESET}`)
         continue
@@ -116,8 +121,8 @@ if (fs.existsSync(configPath)) {
         console.warn(`${YELLOW}Warning: Config "maxLineLength" must be a positive whole number. Using default.${RESET}`)
         continue
       }
-      if (key === 'versionPattern' && (!value.includes('{{version}}') || !value.includes('YYYY-MM-DD'))) {
-        console.warn(`${YELLOW}Warning: Config "versionPattern" must contain "{{version}}" and "YYYY-MM-DD". Using default.${RESET}`)
+      if (key === 'versionPattern' && !value.includes('{{version}}')) {
+        console.warn(`${YELLOW}Warning: Config "versionPattern" must contain "{{version}}". Using default.${RESET}`)
         continue
       }
       if (key === 'titlePattern' && !isValidRegex(value)) {
@@ -312,7 +317,8 @@ const assembledInitialRelease = `${config.bulletSign}${config.initialReleaseText
 // Compile high-fidelity regular expressions for tracking/validation loops
 const escapedPattern = escapeRegex(config.versionPattern)
 const compiledVersionRegex = new RegExp(`^${escapedPattern.replace('YYYY\\-MM\\-DD', '(\\d{4}-\\d{2}-\\d{2})').replace('\\{\\{version\\}\\}', `(${versionPart})`)}$`)
-const versionIsFirst = config.versionPattern.indexOf('{{version}}') < config.versionPattern.indexOf('YYYY-MM-DD')
+const hasDate = config.versionPattern.includes('YYYY-MM-DD')
+const versionIsFirst = !hasDate || config.versionPattern.indexOf('{{version}}') < config.versionPattern.indexOf('YYYY-MM-DD')
 const versionGroup = versionIsFirst ? 1 : 2
 const dateGroup = versionIsFirst ? 2 : 1
 const compiledPlaceholderRegex = new RegExp(`^${escapedPattern.replace('\\{\\{version\\}\\}', escapeRegex(universalToken))}$`)
@@ -554,7 +560,7 @@ function auditLines (lines) {
       if (!report.metadata.topmostVersion) report.metadata.topmostVersion = extractedVersion
       if (!latestStableVersion && scheme.isValid(extractedVersion) && !scheme.isPrerelease(extractedVersion)) latestStableVersion = extractedVersion
 
-      if (!isValidDate(extractedDate)) {
+      if (hasDate && !isValidDate(extractedDate)) {
         report.errors.push({ line: lineNum, message: `Invalid date: ${extractedDate}` })
       }
 

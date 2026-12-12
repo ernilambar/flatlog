@@ -4,6 +4,8 @@ This project's `CHANGELOG.md` is checked by [flatlog](https://github.com/ernilam
 
 `flatlog bullet`, `release` and `next` refuse to change a file that fails validation. If one of them fails, run `flatlog validate` and fix the errors it lists before retrying.
 
+Dates in version headers and the `Invalid date` error apply only when `versionPattern` includes `YYYY-MM-DD`. The rest of this guide describes the default dated pattern.
+
 ## 0. Check for project overrides first
 
 If a `.flatlogrc.json` exists in the repo root, its values override the defaults below — read it first and follow it instead. Only fall back to the defaults in this guide if no `.flatlogrc.json` is present.
