@@ -266,7 +266,9 @@ const versionSchemes = {
     isValid: (value) => value === value.trim() && semver.valid(value) !== null,
     compare: (a, b) => semver.compare(a, b),
     isPrerelease: (value) => semver.prerelease(value) !== null,
-    invalidVersionMessage: (value) => `Invalid version "${value}". Expected format: X.Y.Z (optionally prefixed with "v" or suffixed with prerelease, e.g. v1.2.3-beta.1)`
+    // Canonical identity (drops "v" prefix and build metadata); the raw text when unparseable.
+    key: (value) => semver.valid(value) || value,
+    format: 'X.Y.Z (optionally prefixed with "v" or suffixed with prerelease, e.g. v1.2.3-beta.1)'
   },
   numeric: {
     pattern: numericVersionPart,
@@ -282,11 +284,14 @@ const versionSchemes = {
       return Math.sign(as.length - bs.length)
     },
     isPrerelease: () => false,
-    invalidVersionMessage: (value) => `Invalid version "${value}". Expected format: two or more dot-separated numbers without leading zeros, e.g. 2.0.5.3`
+    // No leading zeros, so equal versions are written identically.
+    key: (value) => value,
+    format: 'two or more dot-separated numbers without leading zeros, e.g. 2.0.5.3'
   }
 }
 const scheme = versionSchemes[config.versionScheme]
 const versionPart = scheme.pattern
+const invalidVersionMessage = (value) => `Invalid version "${value}". Expected format: ${scheme.format}`
 
 // Same release. Versions the scheme cannot parse are the same only when written identically.
 const sameVersion = (a, b) => scheme.isValid(a) && scheme.isValid(b) ? scheme.compare(a, b) === 0 : a === b
@@ -491,7 +496,7 @@ function auditLines (lines) {
   let latestStableVersion = null
   let maxBulletRank = -1
   let openRelease = null
-  const versionsFound = []
+  const versionsFound = new Set()
   // The initial-release bullet is only valid in the last (oldest) block of the file.
   const oldestHeaderIdx = lines.findLastIndex(l => compiledVersionRegex.test(l.trim()) || compiledPlaceholderRegex.test(l.trim()))
   const closeRelease = () => {
@@ -530,7 +535,7 @@ function auditLines (lines) {
 
     if (compiledPlaceholderRegex.test(line)) {
       closeRelease()
-      if (versionsFound.length > 0 || currentVersion) {
+      if (versionsFound.size > 0 || currentVersion) {
         report.errors.push({ line: lineNum, message: 'Unreleased block must be at the top of the changelog.' })
       }
       openRelease = { version: null, line: lineNum, bullets: 0 }
@@ -553,7 +558,8 @@ function auditLines (lines) {
         report.errors.push({ line: lineNum, message: `Invalid date: ${extractedDate}` })
       }
 
-      const isDuplicate = versionsFound.some(v => sameVersion(v, extractedVersion))
+      const versionKey = scheme.key(extractedVersion)
+      const isDuplicate = versionsFound.has(versionKey)
       if (isDuplicate) {
         report.errors.push({ line: lineNum, message: `Version ${extractedVersion} is listed more than once.` })
       } else if (currentVersion && scheme.isValid(currentVersion)) {
@@ -569,7 +575,7 @@ function auditLines (lines) {
 
       currentVersion = extractedVersion
       currentVersionDate = extractedDate
-      if (!isDuplicate) versionsFound.push(extractedVersion)
+      versionsFound.add(versionKey)
       maxBulletRank = -1
       return
     }
@@ -612,7 +618,7 @@ function auditLines (lines) {
       report.errors.push({ line: lineNum, message: 'Duplicate title found.' })
     } else if (headerPrefix && line.startsWith(headerPrefix)) {
       closeRelease()
-      report.errors.push({ line: lineNum, message: `Invalid version header. Expected "${config.versionPattern}".` })
+      report.errors.push({ line: lineNum, message: `Invalid version header. Expected "${config.versionPattern}". Version format: ${scheme.format}.` })
       if (!currentVersion) currentVersion = INVALID_HEADER
       maxBulletRank = -1
     } else {
@@ -632,7 +638,7 @@ function auditLines (lines) {
   // A second title after the section matches sectionEndPattern and would silently end it.
   tailTitleLines.forEach(line => report.errors.push({ line, message: 'Duplicate title found.' }))
 
-  report.metadata.releasesChecked = versionsFound.length
+  report.metadata.releasesChecked = versionsFound.size
   return { report, hasPlaceholder, latestStableVersion, currentVersion }
 }
 
@@ -720,7 +726,7 @@ if (command === 'release') {
   }
 
   if (!scheme.isValid(releaseVersion)) {
-    console.error(`${RED}Error: ${scheme.invalidVersionMessage(releaseVersion)}${RESET}`)
+    console.error(`${RED}Error: ${invalidVersionMessage(releaseVersion)}${RESET}`)
     process.exit(1)
   }
 
@@ -825,7 +831,7 @@ if (!fs.existsSync(filePath)) {
 const expectedVersion = command === 'validate' ? (positionalArgs[0] || null) : null
 
 if (expectedVersion && !scheme.isValid(expectedVersion)) {
-  const message = scheme.invalidVersionMessage(expectedVersion)
+  const message = invalidVersionMessage(expectedVersion)
   if (isJsonMode) {
     console.log(JSON.stringify({ success: false, errors: [{ line: 0, message }], warnings: [] }))
   } else {
@@ -895,7 +901,7 @@ if (command === 'get-version') {
 if (command === 'get-release-notes') {
   const requestedVersion = positionalArgs[0] || null
   if (requestedVersion && !scheme.isValid(requestedVersion)) {
-    console.error(`${RED}Error: ${scheme.invalidVersionMessage(requestedVersion)}${RESET}`)
+    console.error(`${RED}Error: ${invalidVersionMessage(requestedVersion)}${RESET}`)
     process.exit(1)
   }
   const defaultVersion = argv.stable ? latestStableVersion : report.metadata.topmostVersion

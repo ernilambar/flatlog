@@ -2569,7 +2569,7 @@ describe('flatlog versionScheme numeric', () => {
         writeLog(log([version, '1.0']))
         const validate = await run(['validate'])
         assert.strictEqual(validate.code, 1)
-        assert.match(validate.stderr, /Invalid version header/)
+        assert.match(validate.stderr, /Invalid version header\. .*Version format: two or more dot-separated numbers/)
       })
     }
 
@@ -2586,6 +2586,15 @@ describe('flatlog versionScheme numeric', () => {
       const result = await run(['validate'])
       assert.strictEqual(result.code, 0, result.stderr)
       assert.match(result.stdout, /Valid \(3 releases\)/)
+    })
+
+    it('validate reports a duplicate at the bottom of a long history', async () => {
+      const versions = Array.from({ length: 300 }, (_, i) => `1.${300 - i}`)
+      writeLog(log([...versions, '1.300']))
+      const result = await run(['validate'])
+      assert.strictEqual(result.code, 1)
+      assert.match(result.stderr, /Version 1\.300 is listed more than once/)
+      assert.strictEqual(result.stderr.match(/more than once/g).length, 1)
     })
 
     it('validate reports a duplicate 2.0.5.3, but not 1.0.0 above 1.0', async () => {
@@ -2732,7 +2741,26 @@ describe('flatlog semver identity without normalizeVersion', () => {
     writeLog('# Changelog\n\n## bad - 2026-01-02\n- Added: X\n\n## 1.0.0 - 2026-01-01\n- Initial release\n')
     const result = await run(['validate'])
     assert.strictEqual(result.code, 1)
-    assert.match(result.stderr, /Invalid version header/)
+    assert.match(result.stderr, /Invalid version header\. .*Version format: X\.Y\.Z /)
     assert.doesNotMatch(result.stderr, /out of order/)
+  })
+
+  it('a header that differs only by build metadata is a duplicate', async () => {
+    writeLog('# Changelog\n\n## 1.0.0+build.1 - 2026-01-02\n- Added: X\n\n## 1.0.0 - 2026-01-01\n- Initial release\n')
+    const result = await run(['validate'])
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Version 1\.0\.0 is listed more than once/)
+  })
+
+  it('oversized headers are duplicates only when written identically', async () => {
+    const big = (a, b) => `# Changelog\n\n## ${a} - 2026-01-03\n- Added: A\n\n## ${b} - 2026-01-02\n- Added: B\n\n## 1.0.0 - 2026-01-01\n- Initial release\n`
+    writeLog(big('99999999999999999999.0.0', '99999999999999999998.0.0'))
+    const different = await run(['validate'])
+    assert.strictEqual(different.code, 0, different.stderr)
+
+    writeLog(big('99999999999999999999.0.0', '99999999999999999999.0.0'))
+    const identical = await run(['validate'])
+    assert.strictEqual(identical.code, 1)
+    assert.match(identical.stderr, /listed more than once/)
   })
 })
