@@ -1,5 +1,12 @@
 # flatlog Changelog
 
+## X.X.X - YYYY-MM-DD
+- Added: `release` accepts `major`, `minor` and `patch` to bump the topmost version
+- Added: `release --date` sets the release date instead of today
+- Added: `get-release-notes --unreleased` prints pending entries and fails when there are none
+- Added: `--config` option to load a config file other than `.flatlogrc.json`
+- Added: JSON Schema for `.flatlogrc.json`, shipped as `flatlogrc.schema.json`
+
 ## 3.1.0 - 2026-12-12
 - Added: `sectionEndPattern` config key to manage a changelog section inside a file like WordPress `readme.txt`
 - Added: `versionScheme` config key; `numeric` accepts dotted versions like `29.0` and `2.0.5.3`

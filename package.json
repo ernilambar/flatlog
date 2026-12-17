@@ -25,7 +25,8 @@
     ".flatlogrc.json",
     "bin",
     "CHANGELOG.md",
-    "CHANGELOG_GUIDE.md"
+    "CHANGELOG_GUIDE.md",
+    "flatlogrc.schema.json"
   ],
   "scripts": {
     "format": "eslint . --fix",

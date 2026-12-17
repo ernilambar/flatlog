@@ -1,4 +1,5 @@
 {
+  "$schema": "https://raw.githubusercontent.com/ernilambar/flatlog/main/flatlogrc.schema.json",
   "titlePattern": "^# .*Changelog$",
   "versionPattern": "## {{version}} - YYYY-MM-DD",
   "bulletSign": "- ",

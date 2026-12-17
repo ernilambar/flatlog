@@ -5,11 +5,11 @@
  * Commands:
  * - init                                     : Generates a baseline configuration and CHANGELOG.md.
  * - bullet "<Prefix: text>"                  : Inserts a bullet item, creating an unreleased block if needed.
- * - release <version>                        : Promotes the unreleased placeholder to a versioned release header.
+ * - release <version|major|minor|patch>      : Promotes the unreleased placeholder to a versioned release header.
  * - next                                     : Adds a fresh unreleased block after a release.
  * - validate [<version>] [--json] [--quiet] [--fix] : Audits structural integrity, layout conventions, and rules.
  * - get-version                              : Prints the topmost release version (--stable skips prereleases).
- * - get-release-notes [<version>]            : Isolates markdown bullet content for a release.
+ * - get-release-notes [<version>|--unreleased] : Isolates markdown bullet content for a release.
  */
 
 const fs = require('fs')
@@ -66,16 +66,29 @@ const isValidRegex = (value) => {
   }
 }
 
+// 3. Process CLI Parameters (parsed before config so --config can pick the file)
+const stringFlags = ['file', 'config', 'date']
+const argv = minimist(process.argv.slice(2), {
+  boolean: ['json', 'quiet', 'dry-run', 'help', 'version', 'stable', 'fix', 'unreleased'],
+  string: stringFlags,
+  alias: { f: 'file', h: 'help', v: 'version' }
+})
+
 let config = { ...defaultConfig }
 // Reported after --help and --version are handled, so a broken config never blocks them.
 let configError = null
-const configPath = path.resolve(process.cwd(), '.flatlogrc.json')
-if (fs.existsSync(configPath)) {
+const configName = typeof argv.config === 'string' && argv.config !== '' ? argv.config : '.flatlogrc.json'
+const configPath = path.resolve(process.cwd(), configName)
+if (configName !== '.flatlogrc.json' && !fs.existsSync(configPath)) {
+  configError = `Config file "${configName}" not found.`
+} else if (fs.existsSync(configPath)) {
   try {
     const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'))
     const validated = {}
     let titlePatternRejected = null
     for (const [key, value] of Object.entries(raw)) {
+      // Editor hint for flatlogrc.schema.json; not a setting.
+      if (key === '$schema') continue
       // No fallback: the fallback is unscoped mode, and --fix writes before validation.
       if (key === 'sectionEndPattern' && !isValidRegex(value)) {
         configError = 'Config "sectionEndPattern" must be a valid regular expression.'
@@ -138,32 +151,27 @@ if (fs.existsSync(configPath)) {
     if (!configError && titlePatternRejected) console.warn(`${YELLOW}${titlePatternRejected}${RESET}`)
     config = { ...defaultConfig, ...validated }
   } catch (e) {
-    console.warn(`${YELLOW}Warning: .flatlogrc.json is invalid. Using defaults.${RESET}`)
+    console.warn(`${YELLOW}Warning: ${configName} is invalid. Using defaults.${RESET}`)
   }
 }
 
-// 3. Process CLI Parameters
-const argv = minimist(process.argv.slice(2), {
-  boolean: ['json', 'quiet', 'dry-run', 'help', 'version', 'stable', 'fix'],
-  string: ['file'],
-  alias: { f: 'file', h: 'help', v: 'version' }
-})
-
-const knownFlags = new Set(['_', 'json', 'quiet', 'dry-run', 'help', 'version', 'stable', 'fix', 'file', 'f', 'h', 'v'])
+const knownFlags = new Set(['_', 'json', 'quiet', 'dry-run', 'help', 'version', 'stable', 'fix', 'unreleased', ...stringFlags, 'f', 'h', 'v'])
 const unknownFlag = Object.keys(argv).find(key => !knownFlags.has(key))
 if (unknownFlag) {
   console.error(`${RED}Error: Unknown option "--${unknownFlag}". Run "flatlog --help" for usage.${RESET}`)
   process.exit(1)
 }
 
-if (Array.isArray(argv.file)) {
-  console.error(`${RED}Error: Option "--file" given more than once.${RESET}`)
-  process.exit(1)
-}
+for (const flag of stringFlags) {
+  if (Array.isArray(argv[flag])) {
+    console.error(`${RED}Error: Option "--${flag}" given more than once.${RESET}`)
+    process.exit(1)
+  }
 
-if (argv.file === '') {
-  console.error(`${RED}Error: Option "--file" requires a value.${RESET}`)
-  process.exit(1)
+  if (argv[flag] === '') {
+    console.error(`${RED}Error: Option "--${flag}" requires a value.${RESET}`)
+    process.exit(1)
+  }
 }
 
 // Derive positional args from raw argv so numeric-looking values are not coerced by minimist
@@ -175,7 +183,7 @@ for (let i = 0; i < rawArgs.length; i++) {
     positionals.push(...rawArgs.slice(i + 1))
     break
   }
-  if (arg === '--file' || arg === '-f') {
+  if (arg === '--file' || arg === '-f' || arg === '--config' || arg === '--date') {
     i++
     continue
   }
@@ -205,6 +213,8 @@ Commands:
   bullet "<Prefix: text>" Insert a bullet item (e.g. "Fixed: Typo"). Use -- before
                           text that starts with a dash
   release <version>      Promote placeholder to a versioned release header
+  release major|minor|patch
+                          Same, bumping the topmost version (semver only)
   next                   Add a new unreleased block (use this after a release)
   validate [<version>]   Validate changelog structure. If <version> is given,
                           also enforce the topmost version matches it
@@ -214,11 +224,15 @@ Commands:
 
 Options:
   --file, -f <file>      Target changelog file (default: CHANGELOG.md)
+  --config <file>        Config file (default: .flatlogrc.json)
   --json                 Output results as JSON (validate only)
   --quiet                Suppress output on success (validate only)
   --fix                  Reorder bullets by prefix group before validating (validate only)
   --dry-run              Preview changes without writing (bullet, release, next)
+  --date <YYYY-MM-DD>    Release date instead of today (release only)
   --stable               With get-version/get-release-notes, ignore prereleases
+  --unreleased           Print notes of the unreleased block; exits 1 if missing
+                          or empty (get-release-notes only)
   --version, -v          Print flatlog version
   --help, -h             Show this help message
 `.trim())
@@ -367,9 +381,11 @@ if (positionalArgs.length - 1 > maxArgs[command]) {
   process.exit(1)
 }
 
-if (command === 'get-release-notes' && argv.stable && positionalArgs.length > 1) {
-  console.error(`${RED}Error: Option "--stable" cannot be combined with a version.${RESET}`)
-  process.exit(1)
+for (const flag of ['stable', 'unreleased']) {
+  if (command === 'get-release-notes' && argv[flag] && positionalArgs.length > 1) {
+    console.error(`${RED}Error: Option "--${flag}" cannot be combined with a version.${RESET}`)
+    process.exit(1)
+  }
 }
 
 // Reject options that are valid but do not apply to the invoked command
@@ -378,13 +394,20 @@ const flagScope = {
   quiet: ['validate'],
   fix: ['validate'],
   'dry-run': ['bullet', 'release', 'next'],
-  stable: ['get-version', 'get-release-notes']
+  date: ['release'],
+  stable: ['get-version', 'get-release-notes'],
+  unreleased: ['get-release-notes']
 }
 for (const [flag, commands] of Object.entries(flagScope)) {
-  if (argv[flag] === true && !commands.includes(command)) {
+  if (argv[flag] !== undefined && argv[flag] !== false && !commands.includes(command)) {
     console.error(`${RED}Error: Option "--${flag}" is not supported by the "${command}" command.${RESET}`)
     process.exit(1)
   }
+}
+
+if (argv.stable && argv.unreleased) {
+  console.error(`${RED}Error: Option "--stable" cannot be combined with "--unreleased".${RESET}`)
+  process.exit(1)
 }
 
 // --- COMMAND: INIT ---
@@ -725,14 +748,30 @@ if (command === 'bullet') {
 
 // --- COMMAND: RELEASE ---
 if (command === 'release') {
-  const releaseVersion = positionalArgs[0]
-  if (!releaseVersion) {
+  const releaseArg = positionalArgs[0]
+  if (!releaseArg) {
     console.error(`${RED}Error: Version argument required. Usage: flatlog release <version>${RESET}`)
     process.exit(1)
   }
 
-  if (!scheme.isValid(releaseVersion)) {
-    console.error(`${RED}Error: ${invalidVersionMessage(releaseVersion)}${RESET}`)
+  const bumpType = ['major', 'minor', 'patch'].includes(releaseArg) ? releaseArg : null
+  if (bumpType && config.versionScheme !== 'semver') {
+    console.error(`${RED}Error: "${bumpType}" requires versionScheme "semver". Give the version instead.${RESET}`)
+    process.exit(1)
+  }
+
+  if (!bumpType && !scheme.isValid(releaseArg)) {
+    console.error(`${RED}Error: ${invalidVersionMessage(releaseArg)}${RESET}`)
+    process.exit(1)
+  }
+
+  const releaseDate = argv.date ?? today
+  if (argv.date !== undefined && !hasDate) {
+    console.error(`${RED}Error: Option "--date" requires "YYYY-MM-DD" in versionPattern.${RESET}`)
+    process.exit(1)
+  }
+  if (!isValidDate(releaseDate)) {
+    console.error(`${RED}Error: Invalid date "${releaseDate}". Expected format: YYYY-MM-DD${RESET}`)
     process.exit(1)
   }
 
@@ -761,6 +800,21 @@ if (command === 'release') {
     process.exit(1)
   }
 
+  const topmostRelease = releaseLines
+    .map(line => line.trim().match(compiledVersionRegex))
+    .find(match => match !== null)
+  const topmostVersion = topmostRelease ? topmostRelease[versionGroup] : null
+
+  let releaseVersion = releaseArg
+  if (bumpType) {
+    if (!topmostVersion) {
+      console.error(`${RED}Error: No release to bump from. Give the version instead.${RESET}`)
+      process.exit(1)
+    }
+    // Keep the "v" prefix style of the topmost release.
+    releaseVersion = (topmostVersion.startsWith('v') ? 'v' : '') + semver.inc(topmostVersion, bumpType)
+  }
+
   const alreadyExists = releaseLines.some(line => {
     const m = line.trim().match(compiledVersionRegex)
     return m && sameVersion(m[versionGroup], releaseVersion)
@@ -770,18 +824,12 @@ if (command === 'release') {
     process.exit(1)
   }
 
-  const topmostRelease = releaseLines
-    .map(line => line.trim().match(compiledVersionRegex))
-    .find(match => match !== null)
-  if (topmostRelease) {
-    const topmostVersion = topmostRelease[versionGroup]
-    if (compareVersions(releaseVersion, topmostVersion) < 0) {
-      console.error(`${RED}Error: Version ${releaseVersion} is older than the current release ${topmostVersion}. Newest releases must come first.${RESET}`)
-      process.exit(1)
-    }
+  if (topmostVersion && compareVersions(releaseVersion, topmostVersion) < 0) {
+    console.error(`${RED}Error: Version ${releaseVersion} is older than the current release ${topmostVersion}. Newest releases must come first.${RESET}`)
+    process.exit(1)
   }
 
-  const newHeader = config.versionPattern.replace('{{version}}', releaseVersion).replace('YYYY-MM-DD', today)
+  const newHeader = config.versionPattern.replace('{{version}}', releaseVersion).replace('YYYY-MM-DD', releaseDate)
   releaseLines[placeholderIdx] = newHeader
   if (isDryRun) {
     process.stdout.write(joinLines(releaseLines, releaseEols))
@@ -912,7 +960,7 @@ if (command === 'get-release-notes') {
   }
   const defaultVersion = argv.stable ? latestStableVersion : report.metadata.topmostVersion
   const targetVersion = requestedVersion || defaultVersion
-  if (!targetVersion) {
+  if (!targetVersion && !argv.unreleased) {
     console.error(`${RED}Error: ${argv.stable ? 'No stable release found.' : 'No releases found.'}${RESET}`)
     process.exit(1)
   }
@@ -928,7 +976,8 @@ if (command === 'get-release-notes') {
 
     if (versionMatch || isPlaceholder) {
       if (capture) break
-      if (versionMatch && sameVersion(versionMatch[versionGroup], targetVersion)) {
+      const isTarget = argv.unreleased ? isPlaceholder : versionMatch && sameVersion(versionMatch[versionGroup], targetVersion)
+      if (isTarget) {
         capture = true
         found = true
       }
@@ -939,6 +988,14 @@ if (command === 'get-release-notes') {
     }
   }
 
+  if (argv.unreleased && !found) {
+    console.error(`${RED}Error: No unreleased block found.${RESET}`)
+    process.exit(1)
+  }
+  if (argv.unreleased && notes.length === 0) {
+    console.error(`${RED}Error: Unreleased block is empty.${RESET}`)
+    process.exit(1)
+  }
   if (!found) {
     console.error(`${RED}Error: Version ${targetVersion} not found.${RESET}`)
     process.exit(1)

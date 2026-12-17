@@ -31,7 +31,7 @@ There is no build step (plain Node.js, no compilation) and no type checker (plai
 - **Validation** lives in one place, `auditLines()`. Every command except `init` and `validate` calls `refuseIfInvalid()` first, so a new rule there applies to all commands.
 - **Versions** go through the `scheme` object selected by `versionScheme` (`semver` or `numeric`). Call `sameVersion()` and `compareVersions()`, never `scheme.compare` directly: it throws on headers the scheme cannot parse.
 - **File I/O** goes through `readTarget()` and `joinLines()`. With `sectionEndPattern` set, `readTarget()` returns only the section's lines and `joinLines()` re-adds the untouched text around it, so commands never handle the rest of the file.
-- **Configuration** is loaded from `.flatlogrc.json` if present — never hardcode defaults that users can override.
+- **Configuration** is loaded from `.flatlogrc.json` if present, or from `--config <file>` (so argv is parsed before config) — never hardcode defaults that users can override. Keep `flatlogrc.schema.json` in sync with `configSchema`.
 - **Changelog entries** — read `CHANGELOG_GUIDE.md` before editing `CHANGELOG.md`.
 
 ## Quality Gate

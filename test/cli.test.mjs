@@ -2930,3 +2930,237 @@ describe('flatlog dateless versionPattern', () => {
     assert.strictEqual(result.code, 0, result.stderr)
   })
 })
+
+describe('flatlog release bump keywords', () => {
+  let testDir
+
+  beforeEach(() => { testDir = tmpTestDir('bump') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  const changelogWith = (version) => `# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Added: Feature\n\n## ${version} - 2024-01-01\n- Initial release\n`
+
+  for (const [from, type, to] of [
+    ['1.2.3', 'patch', '1.2.4'],
+    ['1.2.3', 'minor', '1.3.0'],
+    ['1.2.3', 'major', '2.0.0'],
+    ['v1.2.3', 'minor', 'v1.3.0'],
+    ['2.0.0-rc.1', 'major', '2.0.0'],
+    ['1.2.3+build.5', 'patch', '1.2.4']
+  ]) {
+    it(`${type} bumps ${from} to ${to}`, async () => {
+      fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), changelogWith(from))
+      const result = await runCli(['release', type], { cwd: testDir })
+      assert.strictEqual(result.code, 0, result.stderr)
+      const content = fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8')
+      assert.match(content, new RegExp(`^## ${to.replace(/[.+]/g, '\\$&')} - \\d{4}-\\d{2}-\\d{2}$`, 'm'))
+    })
+  }
+
+  it('exits 1 when there is no release to bump from', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Added: Feature\n')
+    const result = await runCli(['release', 'minor'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /No release to bump from/)
+  })
+
+  it('exits 1 under versionScheme numeric', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), changelogWith('1.2'))
+    fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ versionScheme: 'numeric' }))
+    const result = await runCli(['release', 'patch'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /"patch" requires versionScheme "semver"/)
+  })
+
+  it('works with --dry-run without writing', async () => {
+    const file = path.join(testDir, 'CHANGELOG.md')
+    fs.writeFileSync(file, changelogWith('1.2.3'))
+    const result = await runCli(['release', 'patch', '--dry-run'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    assert.match(result.stdout, /## 1\.2\.4 - /)
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), changelogWith('1.2.3'))
+  })
+})
+
+describe('flatlog release --date', () => {
+  let testDir
+
+  beforeEach(() => { testDir = tmpTestDir('date') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  it('uses the given date in the header', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CHANGELOG_WITH_PLACEHOLDER)
+    const result = await runCli(['release', '1.1.0', '--date', '2025-03-04'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+    assert.match(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), /^## 1\.1\.0 - 2025-03-04$/m)
+  })
+
+  it('accepts --date=value before the version', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CHANGELOG_WITH_PLACEHOLDER)
+    const result = await runCli(['release', '--date=2025-03-04', '1.1.0'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+    assert.match(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), /^## 1\.1\.0 - 2025-03-04$/m)
+  })
+
+  for (const date of ['2025-02-30', '2025-3-4', 'today']) {
+    it(`rejects invalid date "${date}"`, async () => {
+      fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CHANGELOG_WITH_PLACEHOLDER)
+      const result = await runCli(['release', '1.1.0', '--date', date], { cwd: testDir })
+      assert.strictEqual(result.code, 1)
+      assert.match(result.stderr, /Invalid date/)
+      assert.strictEqual(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), CHANGELOG_WITH_PLACEHOLDER)
+    })
+  }
+
+  it('rejects --date without a value', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CHANGELOG_WITH_PLACEHOLDER)
+    const result = await runCli(['release', '1.1.0', '--date'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /"--date" requires a value/)
+  })
+
+  it('rejects --date with a dateless versionPattern', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## X.X.X\n- Added: Feature\n\n## 1.0.0\n- Initial release\n')
+    fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ versionPattern: '## {{version}}' }))
+    const result = await runCli(['release', '1.1.0', '--date', '2025-03-04'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /"--date" requires "YYYY-MM-DD" in versionPattern/)
+  })
+
+  it('rejects --date on other commands', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    const result = await runCli(['validate', '--date', '2025-03-04'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /--date.*not supported by the "validate" command/)
+  })
+})
+
+describe('flatlog get-release-notes --unreleased', () => {
+  let testDir
+
+  beforeEach(() => { testDir = tmpTestDir('unreleased') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  it('prints the unreleased bullets', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CHANGELOG_WITH_PLACEHOLDER)
+    const result = await runCli(['get-release-notes', '--unreleased'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+    assert.strictEqual(result.stdout, '- Added: Setup layout configuration tracking bounds.\n')
+  })
+
+  it('works when there are no releases yet', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Added: Feature\n')
+    const result = await runCli(['get-release-notes', '--unreleased'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+    assert.strictEqual(result.stdout, '- Added: Feature\n')
+  })
+
+  it('exits 1 when there is no unreleased block', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    const result = await runCli(['get-release-notes', '--unreleased'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /No unreleased block found/)
+  })
+
+  it('exits 1 when the unreleased block is empty', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n\n## 1.0.0 - 2024-01-01\n- Initial release\n')
+    const result = await runCli(['get-release-notes', '--unreleased'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Unreleased block is empty/)
+  })
+
+  it('rejects a version argument', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CHANGELOG_WITH_PLACEHOLDER)
+    const result = await runCli(['get-release-notes', '1.0.0', '--unreleased'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /"--unreleased" cannot be combined with a version/)
+  })
+
+  it('rejects --stable', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CHANGELOG_WITH_PLACEHOLDER)
+    const result = await runCli(['get-release-notes', '--unreleased', '--stable'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /"--stable" cannot be combined with "--unreleased"/)
+  })
+
+  it('rejects --unreleased on other commands', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CHANGELOG_WITH_PLACEHOLDER)
+    const result = await runCli(['get-version', '--unreleased'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /--unreleased.*not supported by the "get-version" command/)
+  })
+})
+
+describe('flatlog --config', () => {
+  let testDir
+
+  beforeEach(() => { testDir = tmpTestDir('configflag') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  it('loads the given config file instead of .flatlogrc.json', async () => {
+    fs.writeFileSync(path.join(testDir, 'readme.txt'), '== Changelog ==\n\n= 1.0.0 =\n* Initial release\n')
+    fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ versionPattern: '## {{version}} - YYYY-MM-DD' }))
+    fs.writeFileSync(path.join(testDir, 'readme.flatlogrc.json'), JSON.stringify({
+      titlePattern: '^== Changelog ==$',
+      versionPattern: '= {{version}} =',
+      bulletSign: '* '
+    }))
+    const result = await runCli(['get-version', '--config', 'readme.flatlogrc.json', '--file', 'readme.txt'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+    assert.strictEqual(result.stdout, '1.0.0\n')
+  })
+
+  it('exits 1 when the config file does not exist', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    const result = await runCli(['validate', '--config', 'missing.json'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Config file "missing\.json" not found/)
+  })
+
+  it('names the given file when its JSON is invalid', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    fs.writeFileSync(path.join(testDir, 'custom.json'), '{')
+    const result = await runCli(['validate', '--config', 'custom.json'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    assert.match(result.stderr, /custom\.json is invalid/)
+  })
+
+  it('rejects --config without a value or given twice', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    const empty = await runCli(['validate', '--config'], { cwd: testDir })
+    assert.strictEqual(empty.code, 1)
+    assert.match(empty.stderr, /"--config" requires a value/)
+    const twice = await runCli(['validate', '--config', 'a.json', '--config', 'b.json'], { cwd: testDir })
+    assert.strictEqual(twice.code, 1)
+    assert.match(twice.stderr, /"--config" given more than once/)
+  })
+
+  it('does not treat the config value as a positional argument', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    fs.writeFileSync(path.join(testDir, 'custom.json'), '{}')
+    const result = await runCli(['get-version', '--config', 'custom.json'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+  })
+})
+
+describe('flatlog config $schema', () => {
+  let testDir
+
+  beforeEach(() => { testDir = tmpTestDir('schema') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  it('accepts a $schema key without a warning', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ $schema: './flatlogrc.schema.json' }))
+    const result = await runCli(['validate'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    assert.strictEqual(result.stderr, '')
+  })
+
+  it('schema lists every key the loader accepts', () => {
+    const schema = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'flatlogrc.schema.json'), 'utf8'))
+    const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '.flatlogrc.json'), 'utf8'))
+    const keys = Object.keys(schema.properties).filter(k => k !== '$schema').sort()
+    const expected = [...Object.keys(shipped).filter(k => k !== '$schema'), 'sectionEndPattern'].sort()
+    assert.deepStrictEqual(keys, expected)
+  })
+})

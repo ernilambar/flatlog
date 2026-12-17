@@ -1,0 +1,68 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "flatlog configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "titlePattern": {
+      "description": "Regular expression the title line must match.",
+      "type": "string",
+      "minLength": 1,
+      "default": "^# .*Changelog$"
+    },
+    "versionPattern": {
+      "description": "Version header template. Must contain {{version}}; YYYY-MM-DD is optional.",
+      "type": "string",
+      "pattern": "\\{\\{version\\}\\}",
+      "default": "## {{version}} - YYYY-MM-DD"
+    },
+    "bulletSign": {
+      "description": "Text that starts every bullet.",
+      "type": "string",
+      "minLength": 1,
+      "default": "- "
+    },
+    "allowedPrefixes": {
+      "description": "Bullet prefixes, in the order bullets must be grouped.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "minItems": 1,
+      "default": ["Added:", "Changed:", "Fixed:"]
+    },
+    "initialReleaseText": {
+      "description": "Bullet text allowed without a prefix in the oldest release.",
+      "type": "string",
+      "minLength": 1,
+      "default": "Initial release"
+    },
+    "maxLineLength": {
+      "description": "Lines longer than this produce a warning.",
+      "type": "integer",
+      "minimum": 1,
+      "default": 120
+    },
+    "enforcePrefixOrder": {
+      "description": "Require bullets in each block to be grouped in allowedPrefixes order.",
+      "type": "boolean",
+      "default": true
+    },
+    "enforceCapitalization": {
+      "description": "Reject bullets whose first word after the prefix is lowercase.",
+      "type": "boolean",
+      "default": true
+    },
+    "sectionEndPattern": {
+      "description": "Regular expression for the heading that ends the changelog section in a larger file.",
+      "type": "string",
+      "minLength": 1
+    },
+    "versionScheme": {
+      "description": "How versions are parsed and compared.",
+      "enum": ["semver", "numeric"],
+      "default": "semver"
+    }
+  }
+}
