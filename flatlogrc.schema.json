@@ -14,7 +14,7 @@
       "default": "^# .*Changelog$"
     },
     "versionPattern": {
-      "description": "Version header template. Must contain {{version}}; YYYY-MM-DD is optional.",
+      "description": "Version header template. Must contain {{version}}; YYYY-MM-DD is optional. Each may appear only once.",
       "type": "string",
       "pattern": "\\{\\{version\\}\\}",
       "default": "## {{version}} - YYYY-MM-DD"

@@ -89,6 +89,8 @@ All commands exit `0` on success and `1` on failure.
 | `get-release-notes` | the file fails validation, the requested version (or any release) is not found, or with `--unreleased` the unreleased block is missing or empty |
 | any | no command is given, the command or an option is unknown, a recognized option is not supported by the command, an unexpected argument is given, `--file`, `--config` or `--date` has no value or is given twice, or the `--config` file does not exist or is not valid JSON |
 
+Output is colored only when both stdout and stderr are terminals, and never when `NO_COLOR` is set.
+
 A changelog must be valid UTF-8. A file that is not fails `validate` with `Not valid UTF-8.`, and no other command reads or writes it. Write commands keep each existing line's ending (LF or CRLF) and give new lines CRLF if the file has any CRLF line, LF otherwise.
 
 Warnings (line too long, a date newer than a later version's when `versionPattern` has a date, an empty unreleased block) are printed by `validate` but never change the exit code, and never block other commands.
@@ -169,7 +171,7 @@ Copy the shipped `.flatlogrc.json` example into your project root, then customiz
 
 Use `--config <file>` to load a different config file. A `--config` file that is missing or not valid JSON is an error (exit `1`); without `--config`, a missing `.flatlogrc.json` just means defaults and an invalid one is a warning.
 
-`versionPattern` must contain `{{version}}`. `YYYY-MM-DD` is optional: leave it out for dateless headers such as `## 1.2.0`. One changelog uses one header style, so dated and dateless headers cannot be mixed. A pattern with a partial date token, such as `YYYY-MM-D` or `yyyy-mm-dd`, is an error (exit `1`) on every command.
+`versionPattern` must contain `{{version}}`. `YYYY-MM-DD` is optional: leave it out for dateless headers such as `## 1.2.0`. One changelog uses one header style, so dated and dateless headers cannot be mixed. A pattern with a partial date token, such as `YYYY-MM-D` or `yyyy-mm-dd`, or one that repeats `{{version}}` or `YYYY-MM-DD`, is an error (exit `1`) on every command.
 
 > **Behavior change:** a `versionPattern` without `YYYY-MM-DD` used to be ignored with a warning, and the dated default was used. It now applies as written, so a dated changelog under such a config fails until the config or the headers are fixed.
 

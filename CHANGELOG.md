@@ -6,6 +6,8 @@
 - Added: `get-release-notes --unreleased` prints pending entries and fails when there are none
 - Added: `--config` option to load a config file other than `.flatlogrc.json`
 - Added: JSON Schema for `.flatlogrc.json`, shipped as `flatlogrc.schema.json`
+- Changed: Output is colored only in a terminal and never when `NO_COLOR` is set
+- Changed: A `versionPattern` that repeats `{{version}}` or `YYYY-MM-DD` is a config error
 
 ## 3.1.0 - 2026-12-12
 - Added: `sectionEndPattern` config key to manage a changelog section inside a file like WordPress `readme.txt`

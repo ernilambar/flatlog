@@ -2931,6 +2931,38 @@ describe('flatlog dateless versionPattern', () => {
   })
 })
 
+describe('flatlog versionPattern repeated tokens', () => {
+  let testDir
+
+  beforeEach(() => { testDir = tmpTestDir('repeat') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  for (const pattern of ['## {{version}} ({{version}}) - YYYY-MM-DD', '## {{version}} - YYYY-MM-DD (YYYY-MM-DD)']) {
+    it(`exits 1 on "${pattern}"`, async () => {
+      fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+      fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ versionPattern: pattern }))
+      const result = await runCli(['validate'], { cwd: testDir })
+      assert.strictEqual(result.code, 1)
+      assert.match(result.stderr, /Config "versionPattern" must contain "\{\{version\}\}" and "YYYY-MM-DD" only once/)
+    })
+  }
+})
+
+describe('flatlog color output', () => {
+  let testDir
+
+  beforeEach(() => { testDir = tmpTestDir('color') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  it('emits no color codes when output is not a terminal', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    const ok = await runCli(['validate'], { cwd: testDir })
+    assert.strictEqual(ok.stdout, '✔ Valid (1 release)\n')
+    const failed = await runCli(['validate', '--file', 'missing.md'], { cwd: testDir })
+    assert.strictEqual(failed.stderr, 'Error: "missing.md" not found.\n')
+  })
+})
+
 describe('flatlog release bump keywords', () => {
   let testDir
 

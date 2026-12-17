@@ -5,11 +5,12 @@
  * Commands:
  * - init                                     : Generates a baseline configuration and CHANGELOG.md.
  * - bullet "<Prefix: text>"                  : Inserts a bullet item, creating an unreleased block if needed.
- * - release <version|major|minor|patch>      : Promotes the unreleased placeholder to a versioned release header.
+ * - release <version|major|minor|patch> [--date <YYYY-MM-DD>] : Promotes the unreleased placeholder to a versioned release header.
  * - next                                     : Adds a fresh unreleased block after a release.
  * - validate [<version>] [--json] [--quiet] [--fix] : Audits structural integrity, layout conventions, and rules.
  * - get-version                              : Prints the topmost release version (--stable skips prereleases).
  * - get-release-notes [<version>|--unreleased] : Isolates markdown bullet content for a release.
+ * Every command accepts --file <file> and --config <file>.
  */
 
 const fs = require('fs')
@@ -51,10 +52,12 @@ if (process.stdout._handle && typeof process.stdout._handle.setBlocking === 'fun
   process.stdout._handle.setBlocking(true)
 }
 
-const RED = '\x1b[31m'
-const GREEN = '\x1b[32m'
-const YELLOW = '\x1b[33m'
-const RESET = '\x1b[0m'
+// Color only when both streams are terminals, and never when NO_COLOR is set (https://no-color.org).
+const useColor = !process.env.NO_COLOR && process.stdout.isTTY && process.stderr.isTTY
+const RED = useColor ? '\x1b[31m' : ''
+const GREEN = useColor ? '\x1b[32m' : ''
+const YELLOW = useColor ? '\x1b[33m' : ''
+const RESET = useColor ? '\x1b[0m' : ''
 
 const isValidRegex = (value) => {
   if (typeof value !== 'string' || value.length === 0) return false
@@ -103,6 +106,11 @@ if (hasConfigFlag && !fs.existsSync(configPath)) {
       // No fallback: a mistyped date token would be treated as dateless and written as literal text.
       if (key === 'versionPattern' && typeof value === 'string' && /[ymd]{2,4}[-/.][ymd]{1,4}/i.test(value) && !value.includes('YYYY-MM-DD')) {
         configError = 'Config "versionPattern" must contain "YYYY-MM-DD" or no date.'
+        break
+      }
+      // No fallback: only the first of each token is filled in, so the rest would be written as literal text.
+      if (key === 'versionPattern' && typeof value === 'string' && ['{{version}}', 'YYYY-MM-DD'].some(token => value.split(token).length > 2)) {
+        configError = 'Config "versionPattern" must contain "{{version}}" and "YYYY-MM-DD" only once.'
         break
       }
       if (!(key in configSchema)) {
@@ -224,6 +232,8 @@ Commands:
   get-version            Print the topmost released version
   get-release-notes      Print bullet notes for the latest release
   get-release-notes <v>  Print bullet notes for a specific version
+  get-release-notes --unreleased
+                          Print bullet notes of the unreleased block
 
 Options:
   --file, -f <file>      Target changelog file (default: CHANGELOG.md)
