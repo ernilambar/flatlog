@@ -58,9 +58,11 @@ Run `flatlog next` only after the release is tagged and published. An unreleased
 
 By default all commands target `CHANGELOG.md`. Use `--file` / `-f` to target a different file.
 
+`release` warns, and still releases, when the release date is older than the topmost release's date.
+
 ### Bump keywords
 
-`release major|minor|patch` bumps the topmost release by SemVer rules and keeps its `v` prefix: `1.2.3` → `1.3.0` with `minor`, `v1.2.3` → `v1.2.4` with `patch`. A prerelease bumps to its stable version (`2.0.0-rc.1` → `2.0.0` with `major`), and build metadata is dropped. Keywords need `versionScheme` `semver` and at least one release; otherwise give the version.
+`release major|minor|patch` bumps the topmost release by SemVer rules and keeps its `v` prefix: `1.2.3` → `1.3.0` with `minor`, `v1.2.3` → `v1.2.4` with `patch`. A prerelease only drops its suffix when the keyword's part is already bumped: `1.2.3-rc.1` → `1.2.3` with `patch`, `1.3.0` with `minor`, `2.0.0` with `major`, and `2.0.0-rc.1` → `2.0.0` with any keyword. Build metadata is dropped. Keywords need `versionScheme` `semver` and at least one release; otherwise give the version.
 
 ### Require a changelog entry in CI
 
@@ -80,12 +82,12 @@ All commands exit `0` on success and `1` on failure.
 | --- | --- |
 | `init` | the target file already exists, or it cannot be written |
 | `bullet` | the file is missing or fails validation, no bullet text is given, the text spans more than one line, or the text breaks a bullet rule (prefix, spacing, capitalization) |
-| `release` | the file is missing or fails validation, `<version>` is invalid, already listed, or older than the current release, the unreleased block is missing or empty, a bump keyword is used with `versionScheme` `numeric` or no release, or `--date` is invalid or used with a dateless `versionPattern` |
+| `release` | the file is missing or fails validation, `<version>` is invalid, already listed, or older than the current release, the unreleased block is missing or empty, a bump keyword is used with `versionScheme` `numeric` or no release, the topmost version cannot be bumped, or `--date` is invalid or used with a dateless `versionPattern` |
 | `next` | the file is missing or fails validation, or an unreleased block already exists |
 | `validate` | any validation error is found |
 | `get-version` | the file fails validation, no released version exists, or no stable release exists with `--stable` |
 | `get-release-notes` | the file fails validation, the requested version (or any release) is not found, or with `--unreleased` the unreleased block is missing or empty |
-| any | no command is given, the command or an option is unknown, a recognized option is not supported by the command, an unexpected argument is given, `--file`, `--config` or `--date` has no value or is given twice, or the `--config` file does not exist |
+| any | no command is given, the command or an option is unknown, a recognized option is not supported by the command, an unexpected argument is given, `--file`, `--config` or `--date` has no value or is given twice, or the `--config` file does not exist or is not valid JSON |
 
 A changelog must be valid UTF-8. A file that is not fails `validate` with `Not valid UTF-8.`, and no other command reads or writes it. Write commands keep each existing line's ending (LF or CRLF) and give new lines CRLF if the file has any CRLF line, LF otherwise.
 
@@ -165,7 +167,7 @@ Copy the shipped `.flatlogrc.json` example into your project root, then customiz
 
 `$schema` is optional. It points editors at the shipped `flatlogrc.schema.json` for autocomplete and type checks, and flatlog ignores it.
 
-Use `--config <file>` to load a different config file. A missing `--config` file is an error (exit `1`); a missing `.flatlogrc.json` just means defaults.
+Use `--config <file>` to load a different config file. A `--config` file that is missing or not valid JSON is an error (exit `1`); without `--config`, a missing `.flatlogrc.json` just means defaults and an invalid one is a warning.
 
 `versionPattern` must contain `{{version}}`. `YYYY-MM-DD` is optional: leave it out for dateless headers such as `## 1.2.0`. One changelog uses one header style, so dated and dateless headers cannot be mixed. A pattern with a partial date token, such as `YYYY-MM-D` or `yyyy-mm-dd`, is an error (exit `1`) on every command.
 

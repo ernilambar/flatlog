@@ -77,9 +77,10 @@ const argv = minimist(process.argv.slice(2), {
 let config = { ...defaultConfig }
 // Reported after --help and --version are handled, so a broken config never blocks them.
 let configError = null
-const configName = typeof argv.config === 'string' && argv.config !== '' ? argv.config : '.flatlogrc.json'
+const hasConfigFlag = typeof argv.config === 'string' && argv.config !== ''
+const configName = hasConfigFlag ? argv.config : '.flatlogrc.json'
 const configPath = path.resolve(process.cwd(), configName)
-if (configName !== '.flatlogrc.json' && !fs.existsSync(configPath)) {
+if (hasConfigFlag && !fs.existsSync(configPath)) {
   configError = `Config file "${configName}" not found.`
 } else if (fs.existsSync(configPath)) {
   try {
@@ -151,7 +152,9 @@ if (configName !== '.flatlogrc.json' && !fs.existsSync(configPath)) {
     if (!configError && titlePatternRejected) console.warn(`${YELLOW}${titlePatternRejected}${RESET}`)
     config = { ...defaultConfig, ...validated }
   } catch (e) {
-    console.warn(`${YELLOW}Warning: ${configName} is invalid. Using defaults.${RESET}`)
+    // No fallback for a file the user asked for: defaults would check the target against the wrong rules.
+    if (hasConfigFlag) configError = `Config file "${configName}" is invalid.`
+    else console.warn(`${YELLOW}Warning: ${configName} is invalid. Using defaults.${RESET}`)
   }
 }
 
@@ -811,8 +814,14 @@ if (command === 'release') {
       console.error(`${RED}Error: No release to bump from. Give the version instead.${RESET}`)
       process.exit(1)
     }
+    // null when the header regex accepts a version semver cannot parse, such as an oversized number.
+    const bumped = semver.inc(topmostVersion, bumpType)
+    if (!bumped) {
+      console.error(`${RED}Error: Cannot bump version ${topmostVersion}. Give the version instead.${RESET}`)
+      process.exit(1)
+    }
     // Keep the "v" prefix style of the topmost release.
-    releaseVersion = (topmostVersion.startsWith('v') ? 'v' : '') + semver.inc(topmostVersion, bumpType)
+    releaseVersion = (topmostVersion.startsWith('v') ? 'v' : '') + bumped
   }
 
   const alreadyExists = releaseLines.some(line => {
@@ -827,6 +836,11 @@ if (command === 'release') {
   if (topmostVersion && compareVersions(releaseVersion, topmostVersion) < 0) {
     console.error(`${RED}Error: Version ${releaseVersion} is older than the current release ${topmostVersion}. Newest releases must come first.${RESET}`)
     process.exit(1)
+  }
+
+  const topmostDate = hasDate && topmostRelease ? topmostRelease[dateGroup] : null
+  if (topmostDate && releaseDate < topmostDate) {
+    console.warn(`${YELLOW}Warning: Date ${releaseDate} is older than the current release date ${topmostDate}.${RESET}`)
   }
 
   const newHeader = config.versionPattern.replace('{{version}}', releaseVersion).replace('YYYY-MM-DD', releaseDate)

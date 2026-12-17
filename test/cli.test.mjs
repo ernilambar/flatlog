@@ -2945,6 +2945,10 @@ describe('flatlog release bump keywords', () => {
     ['1.2.3', 'major', '2.0.0'],
     ['v1.2.3', 'minor', 'v1.3.0'],
     ['2.0.0-rc.1', 'major', '2.0.0'],
+    ['2.0.0-rc.1', 'patch', '2.0.0'],
+    ['1.2.3-rc.1', 'patch', '1.2.3'],
+    ['1.2.3-rc.1', 'minor', '1.3.0'],
+    ['1.2.3-rc.1', 'major', '2.0.0'],
     ['1.2.3+build.5', 'patch', '1.2.4']
   ]) {
     it(`${type} bumps ${from} to ${to}`, async () => {
@@ -2961,6 +2965,15 @@ describe('flatlog release bump keywords', () => {
     const result = await runCli(['release', 'minor'], { cwd: testDir })
     assert.strictEqual(result.code, 1)
     assert.match(result.stderr, /No release to bump from/)
+  })
+
+  it('exits 1 without writing when the topmost version cannot be bumped', async () => {
+    const file = path.join(testDir, 'CHANGELOG.md')
+    fs.writeFileSync(file, changelogWith('99999999999999999999.0.0'))
+    const result = await runCli(['release', 'patch'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Cannot bump version 99999999999999999999\.0\.0/)
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), changelogWith('99999999999999999999.0.0'))
   })
 
   it('exits 1 under versionScheme numeric', async () => {
@@ -2992,6 +3005,21 @@ describe('flatlog release --date', () => {
     const result = await runCli(['release', '1.1.0', '--date', '2025-03-04'], { cwd: testDir })
     assert.strictEqual(result.code, 0, result.stderr)
     assert.match(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), /^## 1\.1\.0 - 2025-03-04$/m)
+  })
+
+  it('warns but releases when the date is older than the current release', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CHANGELOG_WITH_PLACEHOLDER)
+    const result = await runCli(['release', '1.1.0', '--date', '2023-12-31'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+    assert.match(result.stderr, /Warning: Date 2023-12-31 is older than the current release date 2024-01-01/)
+    assert.match(fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8'), /^## 1\.1\.0 - 2023-12-31$/m)
+  })
+
+  it('does not warn when the date equals or follows the current release', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CHANGELOG_WITH_PLACEHOLDER)
+    const result = await runCli(['release', '1.1.0', '--date', '2024-01-01'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+    assert.doesNotMatch(result.stderr, /Warning/)
   })
 
   it('accepts --date=value before the version', async () => {
@@ -3116,12 +3144,27 @@ describe('flatlog --config', () => {
     assert.match(result.stderr, /Config file "missing\.json" not found/)
   })
 
-  it('names the given file when its JSON is invalid', async () => {
+  it('exits 1 when the given file is not valid JSON', async () => {
     fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
     fs.writeFileSync(path.join(testDir, 'custom.json'), '{')
     const result = await runCli(['validate', '--config', 'custom.json'], { cwd: testDir })
-    assert.strictEqual(result.code, 0)
-    assert.match(result.stderr, /custom\.json is invalid/)
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Config file "custom\.json" is invalid/)
+  })
+
+  it('exits 1 when the given path is a directory', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    fs.mkdirSync(path.join(testDir, 'confdir'))
+    const result = await runCli(['validate', '--config', 'confdir'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Config file "confdir" is invalid/)
+  })
+
+  it('exits 1 when .flatlogrc.json is named explicitly but missing', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    const result = await runCli(['validate', '--config', '.flatlogrc.json'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /Config file "\.flatlogrc\.json" not found/)
   })
 
   it('rejects --config without a value or given twice', async () => {
