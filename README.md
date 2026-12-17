@@ -6,10 +6,6 @@ The Customizable, Flat Changelog Utility Belt.
 [![CI](https://github.com/ernilambar/flatlog/actions/workflows/ci.yml/badge.svg)](https://github.com/ernilambar/flatlog/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/ernilambar/flatlog)](LICENSE)
 
-## Requirements
-
-Node.js >= 22.
-
 ## Installation
 
 ```bash
