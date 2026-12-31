@@ -2,6 +2,7 @@
 
 ## X.X.X - YYYY-MM-DD
 - Added: `init` accepts a version to start from instead of `1.0.0`
+- Changed: `bullet` warns about a line over `maxLineLength`
 
 ## 3.2.0 - 2026-12-17
 - Added: `release` accepts `major`, `minor` and `patch` to bump the topmost version

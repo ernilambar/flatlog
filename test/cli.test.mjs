@@ -434,6 +434,22 @@ describe('flatlog bullet', () => {
     assert.match(content, /## 1\.0\.0 - 2024-01-01/)
     assert.match(content, /Initial release/)
   })
+
+  it('warns about a long line but still adds the bullet', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    const text = `Added: ${'Long '.repeat(40).trim()}`
+    const result = await runCli(['bullet', text], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    assert.match(result.stderr, /CHANGELOG\.md:4: warning: Line too long \(208 chars, max 120\)\./)
+    const lines = fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8').split('\n')
+    assert.strictEqual(lines[3], `- ${text}`)
+  })
+
+  it('does not warn about a line within the limit', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    const result = await runCli(['bullet', 'Added: Short'], { cwd: testDir })
+    assert.doesNotMatch(result.stderr, /Line too long/)
+  })
 })
 
 describe('flatlog release', () => {

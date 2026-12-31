@@ -3,7 +3,7 @@
 /**
  * flatlog - The Customizable, Flat Changelog Utility Belt
  * Commands:
- * - init [<version>]                         : Generates a baseline configuration and CHANGELOG.md.
+ * - init [<version>]                         : Generates CHANGELOG.md.
  * - bullet "<Prefix: text>"                  : Inserts a bullet item, creating an unreleased block if needed.
  * - release <version|major|minor|patch> [--date <YYYY-MM-DD>] : Promotes the unreleased placeholder to a versioned release header.
  * - next                                     : Adds a fresh unreleased block after a release.
@@ -369,6 +369,7 @@ const bulletErrorMessage = (line) => {
   return `Invalid prefix. Allowed: ${config.allowedPrefixes.join(', ')}`
 }
 const capitalizationMessage = 'Bullet text must not start with a lowercase word.'
+const lineTooLongMessage = (line) => `Line too long (${line.length} chars, max ${config.maxLineLength}).`
 
 // A bullet fails only when the first word after the prefix starts with a lowercase letter and has no uppercase one.
 // Words that start with a backtick, digit, symbol or caseless script pass.
@@ -657,7 +658,7 @@ function auditLines (lines) {
       }
 
       if (line.length > config.maxLineLength) {
-        report.warnings.push({ line: lineNum, message: `Line too long (${line.length} chars, max ${config.maxLineLength}).` })
+        report.warnings.push({ line: lineNum, message: lineTooLongMessage(line) })
       }
       return
     }
@@ -733,6 +734,7 @@ if (command === 'bullet') {
   refuseIfInvalid(fileLines)
 
   const placeholderIdx = fileLines.findIndex(line => compiledPlaceholderRegex.test(line.trim()))
+  let bulletIdx
 
   if (placeholderIdx !== -1) {
     let insertIdx = placeholderIdx + 1
@@ -747,6 +749,7 @@ if (command === 'bullet') {
       }
     }
     insertLines(fileLines, eols, insertIdx, [bulletLine], eol)
+    bulletIdx = insertIdx
   } else {
     const titleIdx = fileLines.findIndex(line => titleRegex.test(line.trim()))
     const injectionBlock = ['', livePlaceholderText, bulletLine]
@@ -754,6 +757,11 @@ if (command === 'bullet') {
     // Keep a blank line between the new block and whatever follows the title.
     if (fileLines[targetInsertIdx]?.trim()) injectionBlock.push('')
     insertLines(fileLines, eols, targetInsertIdx, injectionBlock, eol)
+    bulletIdx = targetInsertIdx + 2
+  }
+
+  if (bulletLine.length > config.maxLineLength) {
+    console.warn(`${YELLOW}${targetFile}:${bulletIdx + 1 + sectionStart}: warning: ${lineTooLongMessage(bulletLine)}${RESET}`)
   }
 
   if (isDryRun) {
