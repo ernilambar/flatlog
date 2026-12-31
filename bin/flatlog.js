@@ -467,7 +467,7 @@ if (command === 'init') {
 
   const firstBlock = argv.unreleased
     ? livePlaceholderText
-    : `${liveInitialReleaseHeader}\n${assembledInitialRelease}`
+    : `${liveInitialReleaseHeader}\n\n${assembledInitialRelease}`
 
   const boilerplate = `${initTitle}
 
@@ -760,14 +760,23 @@ if (command === 'bullet') {
   const placeholderIdx = fileLines.findIndex(line => compiledPlaceholderRegex.test(line.trim()))
   let bulletIdx
   let isDuplicate = false
+  // Follow the topmost block with bullets: a blank line after its header, or none. Blank when the file has no bullets.
+  const firstBulletIdx = fileLines.findIndex(line => line.startsWith(config.bulletSign))
+  const isSpaced = firstBulletIdx === -1 || !fileLines[firstBulletIdx - 1]?.trim()
 
   if (placeholderIdx !== -1) {
     let insertIdx = placeholderIdx + 1
+    let blockHasBullets = false
     const newRank = config.allowedPrefixes.indexOf(bulletMatch[1])
     for (let i = placeholderIdx + 1; i < fileLines.length; i++) {
       const line = fileLines[i].trim()
       if (compiledVersionRegex.test(line) || compiledPlaceholderRegex.test(line)) break
       if (line === bulletLine) isDuplicate = true
+      // Never insert above a blank line that follows the header.
+      if (!blockHasBullets && line.startsWith(config.bulletSign)) {
+        blockHasBullets = true
+        insertIdx = i
+      }
       if (!config.enforcePrefixOrder) {
         // No groups to keep: append after the block's last bullet.
         if (line.startsWith(config.bulletSign)) insertIdx = i + 1
@@ -777,16 +786,17 @@ if (command === 'bullet') {
       const lineMatch = validationRegex.exec(line)
       if (lineMatch && config.allowedPrefixes.indexOf(lineMatch[1]) <= newRank) insertIdx = i + 1
     }
-    insertLines(fileLines, eols, insertIdx, [bulletLine], eol)
-    bulletIdx = insertIdx
+    const addBlank = !blockHasBullets && isSpaced
+    insertLines(fileLines, eols, insertIdx, addBlank ? ['', bulletLine] : [bulletLine], eol)
+    bulletIdx = addBlank ? insertIdx + 1 : insertIdx
   } else {
     const titleIdx = fileLines.findIndex(line => titleRegex.test(line.trim()))
-    const injectionBlock = ['', livePlaceholderText, bulletLine]
+    const injectionBlock = isSpaced ? ['', livePlaceholderText, '', bulletLine] : ['', livePlaceholderText, bulletLine]
     const targetInsertIdx = titleIdx !== -1 ? titleIdx + 1 : 0
+    bulletIdx = targetInsertIdx + injectionBlock.length - 1
     // Keep a blank line between the new block and whatever follows the title.
     if (fileLines[targetInsertIdx]?.trim()) injectionBlock.push('')
     insertLines(fileLines, eols, targetInsertIdx, injectionBlock, eol)
-    bulletIdx = targetInsertIdx + 2
   }
 
   const bulletWarnings = []

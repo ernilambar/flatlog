@@ -78,16 +78,16 @@ Arguments that start with a dash need `--` before them.
 
 All commands exit `0` on success and `1` on failure.
 
-| Command | Exits `1` when |
-| --- | --- |
-| `init` | `<version>` is invalid or combined with `--unreleased`, the target file already exists, its directory does not exist, `titlePattern` rules out every title `init` can write, or the file cannot be written |
-| `bullet` | the file is missing or fails validation, no bullet text is given, the text spans more than one line, or the text breaks a bullet rule (prefix, spacing, capitalization) |
-| `release` | the file is missing or fails validation, `<version>` is invalid, already listed, or older than the current release, the unreleased block is missing or empty, a bump keyword is used with `versionScheme` `numeric` or no release, the topmost version cannot be bumped, or `--date` is invalid or used with a dateless `versionPattern` |
-| `next` | the file is missing or fails validation, or an unreleased block already exists |
-| `validate` | any validation error is found |
-| `get-version` | the file fails validation, no released version exists, or no stable release exists with `--stable` |
-| `get-release-notes` | the file fails validation, the requested version (or any release) is not found, or with `--unreleased` the unreleased block is missing or empty |
-| any | no command is given, the command or an option is unknown, a recognized option is not supported by the command, an unexpected argument is given, `--file`, `--config` or `--date` has no value or is given twice, or the `--config` file does not exist or is not valid JSON |
+| Command             | Exits `1` when                                                                                                                                                                                                                                                                                                                           |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `init`              | `<version>` is invalid or combined with `--unreleased`, the target file already exists, its directory does not exist, `titlePattern` rules out every title `init` can write, or the file cannot be written                                                                                                                               |
+| `bullet`            | the file is missing or fails validation, no bullet text is given, the text spans more than one line, or the text breaks a bullet rule (prefix, spacing, capitalization)                                                                                                                                                                  |
+| `release`           | the file is missing or fails validation, `<version>` is invalid, already listed, or older than the current release, the unreleased block is missing or empty, a bump keyword is used with `versionScheme` `numeric` or no release, the topmost version cannot be bumped, or `--date` is invalid or used with a dateless `versionPattern` |
+| `next`              | the file is missing or fails validation, or an unreleased block already exists                                                                                                                                                                                                                                                           |
+| `validate`          | any validation error is found                                                                                                                                                                                                                                                                                                            |
+| `get-version`       | the file fails validation, no released version exists, or no stable release exists with `--stable`                                                                                                                                                                                                                                       |
+| `get-release-notes` | the file fails validation, the requested version (or any release) is not found, or with `--unreleased` the unreleased block is missing or empty                                                                                                                                                                                          |
+| any                 | no command is given, the command or an option is unknown, a recognized option is not supported by the command, an unexpected argument is given, `--file`, `--config` or `--date` has no value or is given twice, or the `--config` file does not exist or is not valid JSON                                                              |
 
 Output is colored only when both stdout and stderr are terminals, and never when `NO_COLOR` is set.
 
@@ -116,8 +116,15 @@ Failures use the same shape with `success: false` and populated `errors`:
 ```json
 {
   "success": false,
-  "errors": [{ "line": 7, "message": "Invalid prefix. Allowed: Added:, Changed:, Fixed:" }],
-  "warnings": [{ "line": 12, "message": "Line too long (135 chars, max 120)." }],
+  "errors": [
+    {
+      "line": 7,
+      "message": "Invalid prefix. Allowed: Added:, Changed:, Fixed:"
+    }
+  ],
+  "warnings": [
+    { "line": 12, "message": "Line too long (135 chars, max 120)." }
+  ],
   "metadata": { "releasesChecked": 2, "topmostVersion": "1.0.4" }
 }
 ```
@@ -179,7 +186,7 @@ Use `--config <file>` to load a different config file. A `--config` file that is
 
 `enforcePrefixOrder` (default `true`) makes `validate` require bullets within each block to be grouped in `allowedPrefixes` order (`Added:` → `Changed:` → `Fixed:` by default); `bullet` inserts each entry at the end of its group. When it is `false`, `bullet` adds each entry at the end of the unreleased block. Run `flatlog validate --fix` to reorder bullets automatically; other errors still need manual fixes.
 
-`enforceCapitalization` (default `true`) makes `validate` and `bullet` reject a bullet whose first word after the prefix starts with a lowercase letter and has no capital (`- Fixed: crash on launch`, `- Fixed: v2 API`). Words with a capital anywhere pass (`iOS`, `macOS`, `jQuery`), as do words that start with a digit or symbol (`404`, `3rd-party`, `--dry-run`), non-Latin scripts and text in backticks. Write lowercase names in backticks (`` - Fixed: `npm ci` fails ``), or turn the rule off:
+`enforceCapitalization` (default `true`) makes `validate` and `bullet` reject a bullet whose first word after the prefix starts with a lowercase letter and has no capital (`- Fixed: crash on launch`, `- Fixed: v2 API`). Words with a capital anywhere pass (`iOS`, `macOS`, `jQuery`), as do words that start with a digit or symbol (`404`, `3rd-party`, `--dry-run`), non-Latin scripts and text in backticks. Write lowercase names in backticks (``- Fixed: `npm ci` fails``), or turn the rule off:
 
 ```json
 {
@@ -220,15 +227,15 @@ For dateless headers such as `= 1.2.3 =`, use `"versionPattern": "= {{version}} 
 
 3.0.0 is stricter. A changelog that passed `validate` on 2.x can fail with no edit. Run `flatlog validate` after upgrading and fix what it reports:
 
-| Now an error | Fix |
-| --- | --- |
-| A release with no bullets | Add entries or remove the header |
-| `- Initial release` in any release but the oldest | Replace it with prefixed bullets |
-| A tab or extra spaces after the prefix (`- Fixed:\tfoo`) | Use exactly one space |
-| A lowercase first word (`- Fixed: crash on launch`) | Capitalize it, put names in backticks, or set `"enforceCapitalization": false` |
-| An extra argument (`flatlog validate 1.0.0 extra`, unquoted bullet text) | Remove it; quote bullet text |
-| `--stable` together with a version on `get-release-notes` | Pass one or the other |
-| `--file` with no value | Give the file name |
+| Now an error                                                             | Fix                                                                            |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| A release with no bullets                                                | Add entries or remove the header                                               |
+| `- Initial release` in any release but the oldest                        | Replace it with prefixed bullets                                               |
+| A tab or extra spaces after the prefix (`- Fixed:\tfoo`)                 | Use exactly one space                                                          |
+| A lowercase first word (`- Fixed: crash on launch`)                      | Capitalize it, put names in backticks, or set `"enforceCapitalization": false` |
+| An extra argument (`flatlog validate 1.0.0 extra`, unquoted bullet text) | Remove it; quote bullet text                                                   |
+| `--stable` together with a version on `get-release-notes`                | Pass one or the other                                                          |
+| `--file` with no value                                                   | Give the file name                                                             |
 
 Commands that were lenient now refuse a changelog with validation errors: `bullet`, `release` and `next` won't write to it, and `get-version` and `get-release-notes` won't read from it. An empty unreleased block is now a warning on `validate`.
 

@@ -220,7 +220,7 @@ describe('flatlog init', () => {
     await runCli(['bullet', 'Added: First feature'], { cwd: testDir })
     const release = await runCli(['release', '0.1.0', '--date', '2026-01-05'], { cwd: testDir })
     assert.strictEqual(release.code, 0, release.stderr)
-    assert.strictEqual(fs.readFileSync(file, 'utf8'), '# Changelog\n\n## 0.1.0 - 2026-01-05\n- Added: First feature\n')
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), '# Changelog\n\n## 0.1.0 - 2026-01-05\n\n- Added: First feature\n')
   })
 
   it('--unreleased cannot be combined with a version', async () => {
@@ -2604,7 +2604,7 @@ describe('flatlog sectionEndPattern', () => {
       writeBytes(crlf(HEAD) + '== Changelog ==')
       const result = await run(['bullet', 'Added: First'])
       assert.strictEqual(result.code, 0, result.stderr)
-      assert.deepStrictEqual(readBytes(), Buffer.from(crlf(HEAD) + '== Changelog ==\r\n\r\n= X.X.X - YYYY-MM-DD =\r\n* Added: First'))
+      assert.deepStrictEqual(readBytes(), Buffer.from(crlf(HEAD) + '== Changelog ==\r\n\r\n= X.X.X - YYYY-MM-DD =\r\n\r\n* Added: First'))
     })
 
     it('uses the file ending when the title is directly followed by the end heading', async () => {
@@ -2613,7 +2613,7 @@ describe('flatlog sectionEndPattern', () => {
       assert.strictEqual(next.code, 0, next.stderr)
       const bullet = await run(['bullet', 'Added: First'])
       assert.strictEqual(bullet.code, 0, bullet.stderr)
-      assert.deepStrictEqual(readBytes(), Buffer.from(crlf(HEAD + '== Changelog ==\n\n= X.X.X - YYYY-MM-DD =\n* Added: First\n' + TAIL)))
+      assert.deepStrictEqual(readBytes(), Buffer.from(crlf(HEAD + '== Changelog ==\n\n= X.X.X - YYYY-MM-DD =\n\n* Added: First\n' + TAIL)))
     })
   })
 })
@@ -2910,7 +2910,7 @@ describe('flatlog dateless versionPattern', () => {
   it('init writes a header with no date', async () => {
     const result = await runCli(['init'], { cwd: testDir })
     assert.strictEqual(result.code, 0, result.stderr)
-    assert.strictEqual(readChangelog(), '# Changelog\n\n## 1.0.0\n- Initial release\n')
+    assert.strictEqual(readChangelog(), '# Changelog\n\n## 1.0.0\n\n- Initial release\n')
   })
 
   it('next writes a dateless placeholder', async () => {
@@ -3383,5 +3383,93 @@ describe('flatlog duplicate bullets', () => {
     const result = await runCli(['bullet', 'Fixed: Typo'], { cwd: testDir })
     assert.strictEqual(result.code, 0)
     assert.doesNotMatch(result.stderr, /Duplicate bullet/)
+  })
+})
+
+describe('flatlog blank line after header', () => {
+  let testDir
+  const SPACED = '# Test Changelog\n\n## 1.0.0 - 2024-01-01\n\n- Initial release\n'
+  const file = () => path.join(testDir, 'CHANGELOG.md')
+  const write = (text) => fs.writeFileSync(file(), text)
+  const read = () => fs.readFileSync(file(), 'utf8')
+  const bullet = (text) => runCli(['bullet', text], { cwd: testDir })
+
+  beforeEach(() => { testDir = tmpTestDir('header-blank') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  it('init writes a blank line after the header', async () => {
+    const result = await runCli(['init', '--file', 'CHANGELOG.md'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+    assert.match(read(), /^# Changelog\n\n## 1\.0\.0 - \d{4}-\d{2}-\d{2}\n\n- Initial release\n$/)
+  })
+
+  it('bullet follows a spaced file with no unreleased block', async () => {
+    write(SPACED)
+    await bullet('Fixed: Typo')
+    assert.strictEqual(read(), '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n\n- Fixed: Typo\n\n## 1.0.0 - 2024-01-01\n\n- Initial release\n')
+  })
+
+  it('bullet follows a spaced file with an empty unreleased block', async () => {
+    write(SPACED)
+    await runCli(['next'], { cwd: testDir })
+    await bullet('Fixed: Typo')
+    assert.strictEqual(read(), '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n\n- Fixed: Typo\n\n## 1.0.0 - 2024-01-01\n\n- Initial release\n')
+  })
+
+  it('bullet that sorts first does not split a spaced list', async () => {
+    write('# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n\n- Fixed: Thing\n\n## 1.0.0 - 2024-01-01\n\n- Initial release\n')
+    await bullet('Added: Foo')
+    assert.strictEqual(read(), '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n\n- Added: Foo\n- Fixed: Thing\n\n## 1.0.0 - 2024-01-01\n\n- Initial release\n')
+  })
+
+  it('bullet keeps a tight unreleased block tight in a spaced file', async () => {
+    write('# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Fixed: Thing\n\n## 1.0.0 - 2024-01-01\n\n- Initial release\n')
+    await bullet('Added: Foo')
+    assert.strictEqual(read(), '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Added: Foo\n- Fixed: Thing\n\n## 1.0.0 - 2024-01-01\n\n- Initial release\n')
+  })
+
+  it('bullet keeps a tight file tight', async () => {
+    write(VALID_CHANGELOG)
+    await runCli(['next'], { cwd: testDir })
+    await bullet('Fixed: Typo')
+    assert.strictEqual(read(), '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Fixed: Typo\n\n## 1.0.0 - 2024-01-01\n- Initial release\n')
+  })
+
+  it('bullet writes a blank line when the file has no bullets', async () => {
+    write('# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n')
+    await bullet('Fixed: Typo')
+    assert.strictEqual(read(), '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n\n- Fixed: Typo\n')
+  })
+
+  it('bullet writes a blank line in a section with no bullets', async () => {
+    fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({
+      titlePattern: '^== Changelog ==$',
+      versionPattern: '= {{version}} =',
+      bulletSign: '* ',
+      sectionEndPattern: '^== .+ =='
+    }))
+    fs.writeFileSync(path.join(testDir, 'readme.txt'), '== Description ==\n* Fixed: Outside\n\n== Changelog ==\n\n== Upgrade Notice ==\n')
+    const result = await runCli(['bullet', 'Fixed: Typo', '--file', 'readme.txt'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+    assert.strictEqual(
+      fs.readFileSync(path.join(testDir, 'readme.txt'), 'utf8'),
+      '== Description ==\n* Fixed: Outside\n\n== Changelog ==\n\n= X.X.X =\n\n* Fixed: Typo\n\n== Upgrade Notice ==\n'
+    )
+  })
+
+  it('bullet warning points at the bullet below an added blank line', async () => {
+    write(SPACED)
+    const long = `Fixed: ${'A'.repeat(130)}`
+    const created = await bullet(long)
+    assert.match(created.stderr, /CHANGELOG\.md:5: warning: Line too long/)
+    write('# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n\n## 1.0.0 - 2024-01-01\n\n- Initial release\n')
+    const added = await bullet(long)
+    assert.match(added.stderr, /CHANGELOG\.md:5: warning: Line too long/)
+  })
+
+  it('bullet adds the blank line with CRLF in a CRLF file', async () => {
+    write(SPACED.replaceAll('\n', '\r\n'))
+    await bullet('Fixed: Typo')
+    assert.strictEqual(read(), '# Test Changelog\r\n\r\n## X.X.X - YYYY-MM-DD\r\n\r\n- Fixed: Typo\r\n\r\n## 1.0.0 - 2024-01-01\r\n\r\n- Initial release\r\n')
   })
 })

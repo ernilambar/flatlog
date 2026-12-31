@@ -25,6 +25,7 @@ If a `.flatlogrc.json` exists in the repo root, its values override the defaults
 | Release entries | every release needs at least one bullet; an empty unreleased block is a warning |
 | Bullets | flat — never indented, never nested |
 | Version headers | flat — never indented |
+| Blank line after a header | optional — both styles pass; match the blocks already in the file |
 | Line length | ≤ 120 characters (warning, not a hard error) |
 | Duplicate bullets | a bullet repeated within one block is a warning; the same bullet in different blocks is fine |
 | Extra content | anything that isn't the title, a version header, the placeholder, or a bullet fails validation |
@@ -37,10 +38,12 @@ Published state, no unreleased work pending:
 # Changelog
 
 ## 1.1.0 - 2026-02-10
+
 - Added: Support for custom output directory
 - Fixed: Crash when config file is missing
 
 ## 1.0.0 - 2026-01-05
+
 - Initial release
 ```
 
@@ -50,13 +53,16 @@ With an active unreleased block (topmost, literal placeholder text — not a rea
 # Changelog
 
 ## X.X.X - YYYY-MM-DD
+
 - Added: `--dry-run` flag to preview changes
 
 ## 1.1.0 - 2026-02-10
+
 - Added: Support for custom output directory
 - Fixed: Crash when config file is missing
 
 ## 1.0.0 - 2026-01-05
+
 - Initial release
 ```
 

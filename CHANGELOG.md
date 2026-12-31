@@ -1,6 +1,13 @@
 # Changelog
 
+## X.X.X - YYYY-MM-DD
+
+- Changed: `init` writes a blank line between the release header and its first bullet
+- Changed: `bullet` follows the blank-line style of the changelog, and writes a blank line when it has no bullets
+- Fixed: `bullet` no longer splits the list when a blank line follows the unreleased header
+
 ## 3.3.0 - 2026-12-31
+
 - Added: `init` accepts a version to start from instead of `1.0.0`
 - Added: `validate` and `bullet` warn about a bullet repeated in one block
 - Added: `init --unreleased` starts with an empty unreleased block and no release
@@ -9,6 +16,7 @@
 - Changed: `init` writes the title from a plain-text `titlePattern` instead of failing
 
 ## 3.2.0 - 2026-12-17
+
 - Added: `release` accepts `major`, `minor` and `patch` to bump the topmost version
 - Added: `get-release-notes --unreleased` prints pending entries and fails when there are none
 - Added: `--config` option to load a config file other than `.flatlogrc.json`
@@ -16,6 +24,7 @@
 - Changed: Output is colored only in a terminal and never when `NO_COLOR` is set
 
 ## 3.1.0 - 2026-12-12
+
 - Added: `sectionEndPattern` config key to manage a changelog section inside a file like WordPress `readme.txt`
 - Added: `versionScheme` config key; `numeric` accepts dotted versions like `29.0` and `2.0.5.3`
 - Added: Optional date in version headers when `versionPattern` omits `YYYY-MM-DD`
@@ -25,6 +34,7 @@
 - Fixed: A file that is not valid UTF-8 is rejected instead of being corrupted on write
 
 ## 3.0.0 - 2026-12-11
+
 - Added: `validate` warns about an empty unreleased block
 - Changed: `validate` reports a release with no bullets as an error
 - Changed: `get-version` and `get-release-notes` refuse a changelog that fails validation
@@ -45,6 +55,7 @@
 - Fixed: `release` rejects a version with surrounding whitespace instead of writing an invalid header
 
 ## 2.1.0 - 2026-12-05
+
 - Changed: `validate` requires a title, rejects empty files, and fails `validate <version>` with no releases
 - Fixed: `validate --fix` no longer moves bullets across release blocks
 - Fixed: `release` refuses an empty or misplaced unreleased block
@@ -52,11 +63,13 @@
 - Fixed: Impossible dates such as `2024-02-30` are rejected
 
 ## 2.0.1 - 2026-10-16
+
 - Added: `enforcePrefixOrder` option to require grouped bullet order
 - Added: `validate --fix` to reorder bullets automatically
 - Changed: `bullet` inserts each entry at the end of its prefix group
 
 ## 2.0.0 - 2026-09-12
+
 - Added: `--stable` flag for `get-version` and `get-release-notes`
 - Changed: Version validation now follows SemVer 2.0.0 strictly
 - Changed: Invalid versions are now rejected
@@ -65,9 +78,11 @@
 - Fixed: `v`-prefixed and unprefixed versions are treated as the same release
 
 ## 1.0.4 - 2026-08-02
+
 - Fixed: Version/date swap when `versionPattern` places the date before `{{version}}`
 
 ## 1.0.3 - 2026-08-02
+
 - Added: `--help`/`-h` and `--version`/`-v` short aliases
 - Added: Error when target changelog path exists but is not a file
 - Added: `CHANGELOG_GUIDE.md` reference for AI agents writing changelog entries
@@ -75,12 +90,15 @@
 - Changed: Unknown CLI flags now exit with an error
 
 ## 1.0.2 - 2026-07-13
+
 - Added: Accept `v` prefix and prerelease suffix in version headers
 - Added: Support `--dry-run` for `next` command
 
 ## 1.0.1 - 2026-06-10
+
 - Added: `next command` to open a new unreleased
 - Fixed: Simplified error and warning messages
 
 ## 1.0.0 - 2026-06-10
+
 - Initial release
