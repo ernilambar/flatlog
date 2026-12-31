@@ -192,7 +192,7 @@ describe('flatlog init', () => {
     assert.match(content, /^## 1\.10 - /m)
   })
 
-  for (const [titlePattern, title] of [['^# Release Notes$', '# Release Notes'], ['^== Changelog ==$', '== Changelog =='], ['^# Notes \\d+$', null]]) {
+  for (const [titlePattern, title] of [['^# Release Notes$', '# Release Notes'], ['^== Changelog ==$', '== Changelog =='], ['^# Change', '# Changelog'], ['Changelog$', '# Changelog'], ['^# Notes \\d+$', null]]) {
     it(`titlePattern "${titlePattern}" gives ${title ? `the title "${title}"` : 'an error'}`, async () => {
       fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ titlePattern }))
       const result = await runCli(['init'], { cwd: testDir })

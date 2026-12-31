@@ -1,11 +1,12 @@
 # Changelog
 
-## X.X.X - YYYY-MM-DD
+## 3.3.0 - 2026-12-31
 - Added: `init` accepts a version to start from instead of `1.0.0`
 - Added: `validate` and `bullet` warn about a bullet repeated in one block
 - Added: `init --unreleased` starts with an empty unreleased block and no release
 - Changed: `bullet` warns about a line over `maxLineLength`
 - Changed: `bullet` appends instead of prepending when `enforcePrefixOrder` is `false`
+- Changed: `init` writes the title from a plain-text `titlePattern` instead of failing
 
 ## 3.2.0 - 2026-12-17
 - Added: `release` accepts `major`, `minor` and `patch` to bump the topmost version

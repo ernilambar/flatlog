@@ -452,8 +452,8 @@ if (command === 'init') {
   }
 
   // A titlePattern that is plain text between ^ and $ is the title itself.
-  const literalTitle = config.titlePattern.replace(/^\^/, '').replace(/\$$/, '')
-  const isPlainTitle = literalTitle !== '' && literalTitle === literalTitle.trim() && !/[\\^$.*+?()[\]{}|]/.test(literalTitle)
+  const literalTitle = /^\^(.+)\$$/.exec(config.titlePattern)?.[1]
+  const isPlainTitle = literalTitle && literalTitle === literalTitle.trim() && !/[\\^$.*+?()[\]{}|]/.test(literalTitle)
   const initTitle = isPlainTitle ? literalTitle : '# Changelog'
 
   if (!titleRegex.test(initTitle)) {
