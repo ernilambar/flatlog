@@ -174,6 +174,32 @@ describe('flatlog init', () => {
     assert(fs.existsSync(path.join(testDir, 'CHANGES.md')))
     assert(!fs.existsSync(path.join(testDir, 'CHANGELOG.md')))
   })
+
+  it('uses the given version and the file validates', async () => {
+    const result = await runCli(['init', '0.1.0'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+    const content = fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8')
+    assert.match(content, /^## 0\.1\.0 - \d{4}-\d{2}-\d{2}$/m)
+    const validation = await runCli(['validate', '0.1.0'], { cwd: testDir })
+    assert.strictEqual(validation.code, 0, validation.stderr)
+  })
+
+  it('keeps a numeric version as written', async () => {
+    fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ versionScheme: 'numeric' }))
+    const result = await runCli(['init', '1.10'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+    const content = fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8')
+    assert.match(content, /^## 1\.10 - /m)
+  })
+
+  for (const version of ['junk', '1.0', '']) {
+    it(`rejects invalid version "${version}" and creates nothing`, async () => {
+      const result = await runCli(['init', version], { cwd: testDir })
+      assert.strictEqual(result.code, 1)
+      assert.match(result.stderr, /Invalid version/)
+      assert(!fs.existsSync(path.join(testDir, 'CHANGELOG.md')))
+    })
+  }
 })
 
 describe('flatlog validate', () => {
@@ -2022,7 +2048,7 @@ describe('flatlog unexpected arguments', () => {
   })
   afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
 
-  for (const args of [['validate', '1.0.0', 'junk'], ['next', 'junk'], ['get-version', 'junk'], ['get-release-notes', '1.0.0', 'junk'], ['release', '1.1.0', 'junk'], ['bullet', 'Fixed:', 'Typo'], ['init', 'junk', '--file', 'NEW.md']]) {
+  for (const args of [['validate', '1.0.0', 'junk'], ['next', 'junk'], ['get-version', 'junk'], ['get-release-notes', '1.0.0', 'junk'], ['release', '1.1.0', 'junk'], ['bullet', 'Fixed:', 'Typo'], ['init', '1.0.0', 'junk', '--file', 'NEW.md']]) {
     it(`${args.join(' ')} exits 1 and changes nothing`, async () => {
       const result = await runCli(args, { cwd: testDir })
       assert.strictEqual(result.code, 1)

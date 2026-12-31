@@ -21,7 +21,8 @@ npx @nilambar/flatlog init
 ## Usage
 
 ```bash
-flatlog init                         # Generate CHANGELOG.md
+flatlog init                         # Generate CHANGELOG.md starting at 1.0.0
+flatlog init <version>               # Same, starting at <version>
 flatlog bullet "Fixed: Typo"         # Insert a bullet item under the active placeholder
 flatlog release <version>            # Promote placeholder to a versioned release header
 flatlog release patch                # Same, bumping the topmost version (also minor, major)
@@ -76,7 +77,7 @@ All commands exit `0` on success and `1` on failure.
 
 | Command | Exits `1` when |
 | --- | --- |
-| `init` | the target file already exists, or it cannot be written |
+| `init` | `<version>` is invalid, the target file already exists, or it cannot be written |
 | `bullet` | the file is missing or fails validation, no bullet text is given, the text spans more than one line, or the text breaks a bullet rule (prefix, spacing, capitalization) |
 | `release` | the file is missing or fails validation, `<version>` is invalid, already listed, or older than the current release, the unreleased block is missing or empty, a bump keyword is used with `versionScheme` `numeric` or no release, the topmost version cannot be bumped, or `--date` is invalid or used with a dateless `versionPattern` |
 | `next` | the file is missing or fails validation, or an unreleased block already exists |

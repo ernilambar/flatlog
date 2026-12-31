@@ -3,7 +3,7 @@
 /**
  * flatlog - The Customizable, Flat Changelog Utility Belt
  * Commands:
- * - init                                     : Generates a baseline configuration and CHANGELOG.md.
+ * - init [<version>]                         : Generates a baseline configuration and CHANGELOG.md.
  * - bullet "<Prefix: text>"                  : Inserts a bullet item, creating an unreleased block if needed.
  * - release <version|major|minor|patch> [--date <YYYY-MM-DD>] : Promotes the unreleased placeholder to a versioned release header.
  * - next                                     : Adds a fresh unreleased block after a release.
@@ -220,7 +220,8 @@ if (argv.help || command === 'help') {
 Usage: flatlog <command> [options]
 
 Commands:
-  init                   Create a new changelog
+  init [<version>]       Create a new changelog starting at <version>
+                          (default: 1.0.0)
   bullet "<Prefix: text>" Insert a bullet item (e.g. "Fixed: Typo"). Use -- before
                           text that starts with a dash
   release <version>      Promote placeholder to a versioned release header
@@ -388,7 +389,7 @@ if (!command) {
 }
 
 // Reject positional arguments beyond what the command takes
-const maxArgs = { init: 0, bullet: 1, release: 1, next: 0, validate: 1, 'get-version': 0, 'get-release-notes': 1 }
+const maxArgs = { init: 1, bullet: 1, release: 1, next: 0, validate: 1, 'get-version': 0, 'get-release-notes': 1 }
 if (positionalArgs.length - 1 > maxArgs[command]) {
   console.error(`${RED}Error: Unexpected argument "${positionalArgs[maxArgs[command] + 1]}". Run "flatlog --help" for usage.${RESET}`)
   process.exit(1)
@@ -425,6 +426,12 @@ if (argv.stable && argv.unreleased) {
 
 // --- COMMAND: INIT ---
 if (command === 'init') {
+  const initialVersion = positionalArgs[1] ?? '1.0.0'
+  if (!scheme.isValid(initialVersion)) {
+    console.error(`${RED}Error: ${invalidVersionMessage(initialVersion)}${RESET}`)
+    process.exit(1)
+  }
+
   const targetFile = argv.file || 'CHANGELOG.md'
   const destinationPath = path.resolve(process.cwd(), targetFile)
 
@@ -439,7 +446,6 @@ if (command === 'init') {
   }
 
   const customTitle = 'Changelog'
-  const initialVersion = '1.0.0'
 
   const liveInitialReleaseHeader = config.versionPattern
     .replace('{{version}}', initialVersion)
