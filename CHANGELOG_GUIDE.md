@@ -26,6 +26,7 @@ If a `.flatlogrc.json` exists in the repo root, its values override the defaults
 | Bullets | flat — never indented, never nested |
 | Version headers | flat — never indented |
 | Line length | ≤ 120 characters (warning, not a hard error) |
+| Duplicate bullets | a bullet repeated within one block is a warning; the same bullet in different blocks is fine |
 | Extra content | anything that isn't the title, a version header, the placeholder, or a bullet fails validation |
 
 ## 2. Valid example (default config)
@@ -87,6 +88,7 @@ With an active unreleased block (topmost, literal placeholder text — not a rea
 | `Unreleased block found. Run "flatlog release <version>" before publishing.` | `validate <version>` was run while the unreleased block is still on top. Release it first. |
 | `Version mismatch: expected X but changelog has Y.` | The topmost release is not the version passed to `validate <version>`. Fix the header or the argument. |
 | `Line too long (N chars, max 120).` | Shorten the bullet text (warning only, won't fail validation on its own). |
+| `Duplicate bullet.` | Remove the repeated bullet from the block (warning only, won't fail validation on its own). |
 
 ## 4. Pre-flight checklist
 

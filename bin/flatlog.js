@@ -369,6 +369,7 @@ const bulletErrorMessage = (line) => {
   return `Invalid prefix. Allowed: ${config.allowedPrefixes.join(', ')}`
 }
 const capitalizationMessage = 'Bullet text must not start with a lowercase word.'
+const duplicateBulletMessage = 'Duplicate bullet.'
 const lineTooLongMessage = (line) => `Line too long (${line.length} chars, max ${config.maxLineLength}).`
 
 // A bullet fails only when the first word after the prefix starts with a lowercase letter and has no uppercase one.
@@ -544,6 +545,8 @@ function auditLines (lines) {
   let hasPlaceholder = false
   let latestStableVersion = null
   let maxBulletRank = -1
+  // Bullets seen in the current block.
+  let seenBullets = new Set()
   let openRelease = null
   const versionsFound = new Set()
   // The initial-release bullet is only valid in the last (oldest) block of the file.
@@ -591,6 +594,7 @@ function auditLines (lines) {
       currentVersion = 'placeholder'
       hasPlaceholder = true
       maxBulletRank = -1
+      seenBullets = new Set()
       return
     }
 
@@ -626,6 +630,7 @@ function auditLines (lines) {
       currentVersionDate = extractedDate
       versionsFound.add(versionKey)
       maxBulletRank = -1
+      seenBullets = new Set()
       return
     }
 
@@ -660,6 +665,9 @@ function auditLines (lines) {
       if (line.length > config.maxLineLength) {
         report.warnings.push({ line: lineNum, message: lineTooLongMessage(line) })
       }
+
+      if (seenBullets.has(line)) report.warnings.push({ line: lineNum, message: duplicateBulletMessage })
+      seenBullets.add(line)
       return
     }
 
@@ -670,6 +678,7 @@ function auditLines (lines) {
       report.errors.push({ line: lineNum, message: `Invalid version header. Expected "${config.versionPattern}". Version format: ${scheme.format}.` })
       if (!currentVersion) currentVersion = INVALID_HEADER
       maxBulletRank = -1
+      seenBullets = new Set()
     } else {
       report.errors.push({ line: lineNum, message: 'Unexpected content.' })
     }
@@ -735,18 +744,19 @@ if (command === 'bullet') {
 
   const placeholderIdx = fileLines.findIndex(line => compiledPlaceholderRegex.test(line.trim()))
   let bulletIdx
+  let isDuplicate = false
 
   if (placeholderIdx !== -1) {
     let insertIdx = placeholderIdx + 1
-    if (config.enforcePrefixOrder) {
+    const newRank = config.allowedPrefixes.indexOf(bulletMatch[1])
+    for (let i = placeholderIdx + 1; i < fileLines.length; i++) {
+      const line = fileLines[i].trim()
+      if (compiledVersionRegex.test(line) || compiledPlaceholderRegex.test(line)) break
+      if (line === bulletLine) isDuplicate = true
+      if (!config.enforcePrefixOrder) continue
       // Append to the end of the bullet's prefix group so the block stays ordered.
-      const newRank = config.allowedPrefixes.indexOf(bulletMatch[1])
-      for (let i = placeholderIdx + 1; i < fileLines.length; i++) {
-        const line = fileLines[i].trim()
-        if (compiledVersionRegex.test(line) || compiledPlaceholderRegex.test(line)) break
-        const lineMatch = validationRegex.exec(line)
-        if (lineMatch && config.allowedPrefixes.indexOf(lineMatch[1]) <= newRank) insertIdx = i + 1
-      }
+      const lineMatch = validationRegex.exec(line)
+      if (lineMatch && config.allowedPrefixes.indexOf(lineMatch[1]) <= newRank) insertIdx = i + 1
     }
     insertLines(fileLines, eols, insertIdx, [bulletLine], eol)
     bulletIdx = insertIdx
@@ -760,9 +770,10 @@ if (command === 'bullet') {
     bulletIdx = targetInsertIdx + 2
   }
 
-  if (bulletLine.length > config.maxLineLength) {
-    console.warn(`${YELLOW}${targetFile}:${bulletIdx + 1 + sectionStart}: warning: ${lineTooLongMessage(bulletLine)}${RESET}`)
-  }
+  const bulletWarnings = []
+  if (bulletLine.length > config.maxLineLength) bulletWarnings.push(lineTooLongMessage(bulletLine))
+  if (isDuplicate) bulletWarnings.push(duplicateBulletMessage)
+  bulletWarnings.forEach(m => console.warn(`${YELLOW}${targetFile}:${bulletIdx + 1 + sectionStart}: warning: ${m}${RESET}`))
 
   if (isDryRun) {
     process.stdout.write(joinLines(fileLines, eols))

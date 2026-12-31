@@ -90,7 +90,7 @@ Output is colored only when both stdout and stderr are terminals, and never when
 
 A changelog must be valid UTF-8. A file that is not fails `validate` with `Not valid UTF-8.`, and no other command reads or writes it. Write commands keep each existing line's ending (LF or CRLF) and give new lines CRLF if the file has any CRLF line, LF otherwise.
 
-Warnings (line too long, a date newer than a later version's when `versionPattern` has a date, an empty unreleased block) are printed by `validate` but never change the exit code, and never block other commands.
+Warnings (line too long, a bullet repeated in one block, a date newer than a later version's when `versionPattern` has a date, an empty unreleased block) are printed by `validate` but never change the exit code, and never block other commands.
 
 ## JSON output
 

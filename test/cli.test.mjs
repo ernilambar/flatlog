@@ -3281,3 +3281,52 @@ describe('flatlog config $schema', () => {
     assert.deepStrictEqual(keys, expected)
   })
 })
+
+describe('flatlog duplicate bullets', () => {
+  let testDir
+  const DUPLICATE = '# Test Changelog\n\n## X.X.X - YYYY-MM-DD\n- Fixed: Typo\n- Fixed: Typo\n\n## 1.0.0 - 2024-01-01\n- Initial release\n'
+  const ACROSS_BLOCKS = '# Test Changelog\n\n## 1.1.0 - 2024-02-01\n- Fixed: Typo\n\n## 1.0.0 - 2024-01-01\n- Fixed: Typo\n'
+
+  beforeEach(() => { testDir = tmpTestDir('duplicate-bullets') })
+  afterEach(() => { fs.rmSync(testDir, { recursive: true }) })
+
+  it('validate warns about a repeated bullet in a block and still exits 0', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), DUPLICATE)
+    const result = await runCli(['validate', '--json'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    const parsed = JSON.parse(result.stdout)
+    assert.deepStrictEqual(parsed.errors, [])
+    assert.deepStrictEqual(parsed.warnings, [{ line: 5, message: 'Duplicate bullet.' }])
+  })
+
+  it('validate allows the same bullet in different blocks', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), ACROSS_BLOCKS)
+    const result = await runCli(['validate', '--json'], { cwd: testDir })
+    assert.deepStrictEqual(JSON.parse(result.stdout).warnings, [])
+  })
+
+  it('bullet warns about a repeated bullet but still adds it', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), CHANGELOG_WITH_PLACEHOLDER)
+    await runCli(['bullet', 'Fixed: Typo'], { cwd: testDir })
+    const result = await runCli(['bullet', 'Fixed: Typo'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    assert.match(result.stderr, /CHANGELOG\.md:\d+: warning: Duplicate bullet\./)
+    const content = fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8')
+    assert.strictEqual(content.split('- Fixed: Typo').length - 1, 2)
+  })
+
+  it('bullet warns with enforcePrefixOrder off', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), DUPLICATE.replace('- Fixed: Typo\n', ''))
+    fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ enforcePrefixOrder: false }))
+    const result = await runCli(['bullet', 'Fixed: Typo'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    assert.match(result.stderr, /CHANGELOG\.md:4: warning: Duplicate bullet\./)
+  })
+
+  it('bullet does not warn when the same bullet is only in a release', async () => {
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), ACROSS_BLOCKS)
+    const result = await runCli(['bullet', 'Fixed: Typo'], { cwd: testDir })
+    assert.strictEqual(result.code, 0)
+    assert.doesNotMatch(result.stderr, /Duplicate bullet/)
+  })
+})

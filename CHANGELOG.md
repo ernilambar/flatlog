@@ -2,6 +2,7 @@
 
 ## X.X.X - YYYY-MM-DD
 - Added: `init` accepts a version to start from instead of `1.0.0`
+- Added: `validate` and `bullet` warn about a bullet repeated in one block
 - Changed: `bullet` warns about a line over `maxLineLength`
 
 ## 3.2.0 - 2026-12-17
