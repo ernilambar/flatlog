@@ -3,7 +3,7 @@
 /**
  * flatlog - The Customizable, Flat Changelog Utility Belt
  * Commands:
- * - init [<version>]                         : Generates CHANGELOG.md.
+ * - init [<version>|--unreleased]            : Generates CHANGELOG.md.
  * - bullet "<Prefix: text>"                  : Inserts a bullet item, creating an unreleased block if needed.
  * - release <version|major|minor|patch> [--date <YYYY-MM-DD>] : Promotes the unreleased placeholder to a versioned release header.
  * - next                                     : Adds a fresh unreleased block after a release.
@@ -222,6 +222,8 @@ Usage: flatlog <command> [options]
 Commands:
   init [<version>]       Create a new changelog starting at <version>
                           (default: 1.0.0)
+  init --unreleased      Create a new changelog with an empty unreleased block
+                          and no release
   bullet "<Prefix: text>" Insert a bullet item (e.g. "Fixed: Typo"). Use -- before
                           text that starts with a dash
   release <version>      Promote placeholder to a versioned release header
@@ -245,8 +247,9 @@ Options:
   --dry-run              Preview changes without writing (bullet, release, next)
   --date <YYYY-MM-DD>    Release date instead of today (release only)
   --stable               With get-version/get-release-notes, ignore prereleases
-  --unreleased           Print notes of the unreleased block; exits 1 if missing
-                          or empty (get-release-notes only)
+  --unreleased           With get-release-notes, print notes of the unreleased
+                          block; exits 1 if missing or empty. With init, start
+                          with an empty unreleased block
   --version, -v          Print flatlog version
   --help, -h             Show this help message
 `.trim())
@@ -398,7 +401,8 @@ if (positionalArgs.length - 1 > maxArgs[command]) {
 }
 
 for (const flag of ['stable', 'unreleased']) {
-  if (command === 'get-release-notes' && argv[flag] && positionalArgs.length > 1) {
+  const takesFlag = command === 'get-release-notes' || (command === 'init' && flag === 'unreleased')
+  if (takesFlag && argv[flag] && positionalArgs.length > 1) {
     console.error(`${RED}Error: Option "--${flag}" cannot be combined with a version.${RESET}`)
     process.exit(1)
   }
@@ -412,7 +416,7 @@ const flagScope = {
   'dry-run': ['bullet', 'release', 'next'],
   date: ['release'],
   stable: ['get-version', 'get-release-notes'],
-  unreleased: ['get-release-notes']
+  unreleased: ['get-release-notes', 'init']
 }
 for (const [flag, commands] of Object.entries(flagScope)) {
   if (argv[flag] !== undefined && argv[flag] !== false && !commands.includes(command)) {
@@ -442,21 +446,32 @@ if (command === 'init') {
     process.exit(1)
   }
 
-  if (!titleRegex.test('# Changelog')) {
-    console.error(`${RED}Error: "titlePattern" does not match the default title "# Changelog". Create the file manually.${RESET}`)
+  if (!fs.existsSync(path.dirname(destinationPath))) {
+    console.error(`${RED}Error: Directory "${path.dirname(targetFile)}" does not exist.${RESET}`)
     process.exit(1)
   }
 
-  const customTitle = 'Changelog'
+  // A titlePattern that is plain text between ^ and $ is the title itself.
+  const literalTitle = config.titlePattern.replace(/^\^/, '').replace(/\$$/, '')
+  const isPlainTitle = literalTitle !== '' && literalTitle === literalTitle.trim() && !/[\\^$.*+?()[\]{}|]/.test(literalTitle)
+  const initTitle = isPlainTitle ? literalTitle : '# Changelog'
+
+  if (!titleRegex.test(initTitle)) {
+    console.error(`${RED}Error: "titlePattern" does not match the default title "# Changelog". Create the file manually.${RESET}`)
+    process.exit(1)
+  }
 
   const liveInitialReleaseHeader = config.versionPattern
     .replace('{{version}}', initialVersion)
     .replace('YYYY-MM-DD', today)
 
-  const boilerplate = `# ${customTitle}
+  const firstBlock = argv.unreleased
+    ? livePlaceholderText
+    : `${liveInitialReleaseHeader}\n${assembledInitialRelease}`
 
-${liveInitialReleaseHeader}
-${assembledInitialRelease}
+  const boilerplate = `${initTitle}
+
+${firstBlock}
 `
 
   try {
@@ -753,7 +768,11 @@ if (command === 'bullet') {
       const line = fileLines[i].trim()
       if (compiledVersionRegex.test(line) || compiledPlaceholderRegex.test(line)) break
       if (line === bulletLine) isDuplicate = true
-      if (!config.enforcePrefixOrder) continue
+      if (!config.enforcePrefixOrder) {
+        // No groups to keep: append after the block's last bullet.
+        if (line.startsWith(config.bulletSign)) insertIdx = i + 1
+        continue
+      }
       // Append to the end of the bullet's prefix group so the block stays ordered.
       const lineMatch = validationRegex.exec(line)
       if (lineMatch && config.allowedPrefixes.indexOf(lineMatch[1]) <= newRank) insertIdx = i + 1

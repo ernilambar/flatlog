@@ -3,7 +3,11 @@
 ## X.X.X - YYYY-MM-DD
 - Added: `init` accepts a version to start from instead of `1.0.0`
 - Added: `validate` and `bullet` warn about a bullet repeated in one block
+- Added: `init --unreleased` starts with an empty unreleased block and no release
 - Changed: `bullet` warns about a line over `maxLineLength`
+- Changed: `bullet` appends instead of prepending when `enforcePrefixOrder` is `false`
+- Changed: `init` takes the title from a plain-text `titlePattern`
+- Changed: `init` reports a missing directory instead of a raw write error
 
 ## 3.2.0 - 2026-12-17
 - Added: `release` accepts `major`, `minor` and `patch` to bump the topmost version

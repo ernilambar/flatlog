@@ -192,6 +192,50 @@ describe('flatlog init', () => {
     assert.match(content, /^## 1\.10 - /m)
   })
 
+  for (const [titlePattern, title] of [['^# Release Notes$', '# Release Notes'], ['^== Changelog ==$', '== Changelog =='], ['^# Notes \\d+$', null]]) {
+    it(`titlePattern "${titlePattern}" gives ${title ? `the title "${title}"` : 'an error'}`, async () => {
+      fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ titlePattern }))
+      const result = await runCli(['init'], { cwd: testDir })
+      if (!title) {
+        assert.strictEqual(result.code, 1)
+        assert(!fs.existsSync(path.join(testDir, 'CHANGELOG.md')))
+        return
+      }
+      assert.strictEqual(result.code, 0, result.stderr)
+      const content = fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8')
+      assert(content.startsWith(`${title}\n\n## 1.0.0 - `))
+      const validation = await runCli(['validate'], { cwd: testDir })
+      assert.strictEqual(validation.code, 0, validation.stderr)
+    })
+  }
+
+  it('--unreleased writes only the title and an empty unreleased block', async () => {
+    const result = await runCli(['init', '--unreleased'], { cwd: testDir })
+    assert.strictEqual(result.code, 0, result.stderr)
+    const file = path.join(testDir, 'CHANGELOG.md')
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), '# Changelog\n\n## X.X.X - YYYY-MM-DD\n')
+    const validation = await runCli(['validate'], { cwd: testDir })
+    assert.strictEqual(validation.code, 0)
+    assert.match(validation.stderr, /Unreleased block is empty/)
+    await runCli(['bullet', 'Added: First feature'], { cwd: testDir })
+    const release = await runCli(['release', '0.1.0', '--date', '2026-01-05'], { cwd: testDir })
+    assert.strictEqual(release.code, 0, release.stderr)
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), '# Changelog\n\n## 0.1.0 - 2026-01-05\n- Added: First feature\n')
+  })
+
+  it('--unreleased cannot be combined with a version', async () => {
+    const result = await runCli(['init', '0.1.0', '--unreleased'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.match(result.stderr, /--unreleased.*cannot be combined with a version/)
+    assert(!fs.existsSync(path.join(testDir, 'CHANGELOG.md')))
+  })
+
+  it('reports a missing directory', async () => {
+    const result = await runCli(['init', '--file', 'docs/CHANGELOG.md'], { cwd: testDir })
+    assert.strictEqual(result.code, 1)
+    assert.strictEqual(result.stderr, 'Error: Directory "docs" does not exist.\n')
+  })
+
   for (const version of ['junk', '1.0', '']) {
     it(`rejects invalid version "${version}" and creates nothing`, async () => {
       const result = await runCli(['init', version], { cwd: testDir })
@@ -1333,6 +1377,17 @@ describe('flatlog enforcePrefixOrder', () => {
     assert.strictEqual(result.code, 1)
   })
 
+  it('bullet appends in the order added when disabled', async () => {
+    disableOrder()
+    fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), VALID_CHANGELOG)
+    for (const text of ['Fixed: First', 'Added: Second', 'Fixed: Third']) {
+      const result = await runCli(['bullet', text], { cwd: testDir })
+      assert.strictEqual(result.code, 0, result.stderr)
+    }
+    const content = fs.readFileSync(path.join(testDir, 'CHANGELOG.md'), 'utf8')
+    assert(content.includes('## X.X.X - YYYY-MM-DD\n- Fixed: First\n- Added: Second\n- Fixed: Third\n\n## 1.0.0'))
+  })
+
   it('ignores bullet order when disabled', async () => {
     disableOrder()
     fs.writeFileSync(path.join(testDir, 'CHANGELOG.md'), JUMBLED)
@@ -1995,7 +2050,7 @@ describe('flatlog config and CLI crash guards', () => {
   })
 
   it('init refuses when titlePattern does not match the default title', async () => {
-    fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ titlePattern: '^# Release Notes$' }))
+    fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ titlePattern: '^# (Changes|History)$' }))
     const result = await runCli(['init'], { cwd: testDir })
     assert.strictEqual(result.code, 1)
     assert.match(result.stderr, /titlePattern.*does not match/)
@@ -3320,7 +3375,7 @@ describe('flatlog duplicate bullets', () => {
     fs.writeFileSync(path.join(testDir, '.flatlogrc.json'), JSON.stringify({ enforcePrefixOrder: false }))
     const result = await runCli(['bullet', 'Fixed: Typo'], { cwd: testDir })
     assert.strictEqual(result.code, 0)
-    assert.match(result.stderr, /CHANGELOG\.md:4: warning: Duplicate bullet\./)
+    assert.match(result.stderr, /CHANGELOG\.md:5: warning: Duplicate bullet\./)
   })
 
   it('bullet does not warn when the same bullet is only in a release', async () => {

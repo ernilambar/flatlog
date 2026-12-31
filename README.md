@@ -23,6 +23,7 @@ npx @nilambar/flatlog init
 ```bash
 flatlog init                         # Generate CHANGELOG.md starting at 1.0.0
 flatlog init <version>               # Same, starting at <version>
+flatlog init --unreleased            # Start with an empty unreleased block and no release
 flatlog bullet "Fixed: Typo"         # Insert a bullet item under the active placeholder
 flatlog release <version>            # Promote placeholder to a versioned release header
 flatlog release patch                # Same, bumping the topmost version (also minor, major)
@@ -55,6 +56,8 @@ Run `flatlog next` only after the release is tagged and published. An unreleased
 
 By default all commands target `CHANGELOG.md`. Use `--file` / `-f` to target a different file.
 
+`init` writes a `1.0.0` release dated today with `- Initial release`. For a project that has not shipped yet, `flatlog init --unreleased` writes only the title and an empty unreleased block; add bullets, then `flatlog release <version>` for the first release.
+
 `release` warns, and still releases, when the release date is older than the topmost release's date.
 
 ### Bump keywords
@@ -77,7 +80,7 @@ All commands exit `0` on success and `1` on failure.
 
 | Command | Exits `1` when |
 | --- | --- |
-| `init` | `<version>` is invalid, the target file already exists, or it cannot be written |
+| `init` | `<version>` is invalid or combined with `--unreleased`, the target file already exists, its directory does not exist, `titlePattern` rules out every title `init` can write, or the file cannot be written |
 | `bullet` | the file is missing or fails validation, no bullet text is given, the text spans more than one line, or the text breaks a bullet rule (prefix, spacing, capitalization) |
 | `release` | the file is missing or fails validation, `<version>` is invalid, already listed, or older than the current release, the unreleased block is missing or empty, a bump keyword is used with `versionScheme` `numeric` or no release, the topmost version cannot be bumped, or `--date` is invalid or used with a dateless `versionPattern` |
 | `next` | the file is missing or fails validation, or an unreleased block already exists |
@@ -168,11 +171,13 @@ Copy the shipped `.flatlogrc.json` example into your project root, then customiz
 
 Use `--config <file>` to load a different config file. A `--config` file that is missing or not valid JSON is an error (exit `1`); without `--config`, a missing `.flatlogrc.json` just means defaults and an invalid one is a warning.
 
+`init` writes the title `# Changelog`. When `titlePattern` is plain text between `^` and `$`, such as `^# Release Notes$`, it writes that text instead. A pattern that is neither plain text nor a match for `# Changelog` makes `init` exit `1`; create the file by hand.
+
 `versionPattern` must contain `{{version}}`. `YYYY-MM-DD` is optional: leave it out for dateless headers such as `## 1.2.0`. One changelog uses one header style, so dated and dateless headers cannot be mixed. A pattern with a partial date token, such as `YYYY-MM-D` or `yyyy-mm-dd`, or one that repeats `{{version}}` or `YYYY-MM-DD`, is an error (exit `1`) on every command.
 
 > **Behavior change:** a `versionPattern` without `YYYY-MM-DD` used to be ignored with a warning, and the dated default was used. It now applies as written, so a dated changelog under such a config fails until the config or the headers are fixed.
 
-`enforcePrefixOrder` (default `true`) makes `validate` require bullets within each block to be grouped in `allowedPrefixes` order (`Added:` → `Changed:` → `Fixed:` by default); `bullet` inserts each entry at the end of its group. Run `flatlog validate --fix` to reorder bullets automatically; other errors still need manual fixes.
+`enforcePrefixOrder` (default `true`) makes `validate` require bullets within each block to be grouped in `allowedPrefixes` order (`Added:` → `Changed:` → `Fixed:` by default); `bullet` inserts each entry at the end of its group. When it is `false`, `bullet` adds each entry at the end of the unreleased block. Run `flatlog validate --fix` to reorder bullets automatically; other errors still need manual fixes.
 
 `enforceCapitalization` (default `true`) makes `validate` and `bullet` reject a bullet whose first word after the prefix starts with a lowercase letter and has no capital (`- Fixed: crash on launch`, `- Fixed: v2 API`). Words with a capital anywhere pass (`iOS`, `macOS`, `jQuery`), as do words that start with a digit or symbol (`404`, `3rd-party`, `--dry-run`), non-Latin scripts and text in backticks. Write lowercase names in backticks (`` - Fixed: `npm ci` fails ``), or turn the rule off:
 
@@ -205,6 +210,7 @@ For dateless headers such as `= 1.2.3 =`, use `"versionPattern": "= {{version}} 
 
 - One changelog uses one header style. A readme that mixes dated and dateless headers must be made consistent first. A version like `1.9.2.1` needs `"versionScheme": "numeric"`.
 - The title and the end heading must not be indented.
+- `init` does not add the section to an existing file. Add the title line (`== Changelog ==`) by hand, then use `bullet`.
 - Only the title, release headers, bullets and blank lines belong inside the section. Move notes like `See changelog.txt for older versions.` out of it.
 - Reported line numbers are lines of the whole file.
 - An invalid `sectionEndPattern`, or an invalid `titlePattern` while `sectionEndPattern` is set, is an error (exit `1`), not a warning.
