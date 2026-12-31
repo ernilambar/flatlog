@@ -78,16 +78,24 @@ Arguments that start with a dash need `--` before them.
 
 All commands exit `0` on success and `1` on failure.
 
-| Command             | Exits `1` when                                                                                                                                                                                                                                                                                                                           |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `init`              | `<version>` is invalid or combined with `--unreleased`, the target file already exists, its directory does not exist, `titlePattern` rules out every title `init` can write, or the file cannot be written                                                                                                                               |
-| `bullet`            | the file is missing or fails validation, no bullet text is given, the text spans more than one line, or the text breaks a bullet rule (prefix, spacing, capitalization)                                                                                                                                                                  |
-| `release`           | the file is missing or fails validation, `<version>` is invalid, already listed, or older than the current release, the unreleased block is missing or empty, a bump keyword is used with `versionScheme` `numeric` or no release, the topmost version cannot be bumped, or `--date` is invalid or used with a dateless `versionPattern` |
-| `next`              | the file is missing or fails validation, or an unreleased block already exists                                                                                                                                                                                                                                                           |
-| `validate`          | any validation error is found                                                                                                                                                                                                                                                                                                            |
-| `get-version`       | the file fails validation, no released version exists, or no stable release exists with `--stable`                                                                                                                                                                                                                                       |
-| `get-release-notes` | the file fails validation, the requested version (or any release) is not found, or with `--unreleased` the unreleased block is missing or empty                                                                                                                                                                                          |
-| any                 | no command is given, the command or an option is unknown, a recognized option is not supported by the command, an unexpected argument is given, `--file`, `--config` or `--date` has no value or is given twice, or the `--config` file does not exist or is not valid JSON                                                              |
+Every command except `init` exits `1` when the file is missing or fails validation. Command-specific failures:
+
+- **`init`**: `<version>` is invalid or combined with `--unreleased`, the file already exists, its directory does not exist, `titlePattern` rules out every title `init` can write, or the file cannot be written.
+- **`bullet`**: no text is given, the text spans more than one line, or it breaks a bullet rule (prefix, spacing, capitalization).
+- **`release`**:
+  - `<version>` is invalid, already listed, or older than the current release.
+  - The unreleased block is missing or empty.
+  - A bump keyword is used with `versionScheme` `numeric`, with no release, or on a version that cannot be bumped.
+  - `--date` is invalid or used with a dateless `versionPattern`.
+- **`next`**: an unreleased block already exists.
+- **`get-version`**: no released version exists, or no stable one with `--stable`.
+- **`get-release-notes`**: the requested version (or any release) is not found, or with `--unreleased` the unreleased block is missing or empty.
+
+Any command also exits `1` on bad usage:
+
+- No command, an unknown command or option, an option the command does not support, or an unexpected argument.
+- `--file`, `--config` or `--date` with no value or given twice.
+- A `--config` file that does not exist or is not valid JSON.
 
 Output is colored only when both stdout and stderr are terminals, and never when `NO_COLOR` is set.
 
