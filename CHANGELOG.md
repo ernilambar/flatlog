@@ -1,6 +1,6 @@
 # Changelog
 
-## X.X.X - YYYY-MM-DD
+## 3.4.0 - 2027-01-01
 
 - Changed: `init` writes a blank line between the release header and its first bullet
 - Changed: `bullet` follows the blank-line style of the changelog, and writes a blank line when it has no bullets
